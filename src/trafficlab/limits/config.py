@@ -15,6 +15,10 @@ class TokenBucketConfig(StrictModel):
     capacity: int = Field(ge=1)
     refill_rps: PositiveFloat
 
+    @property
+    def rate_rps(self) -> float:
+        return self.refill_rps
+
     def build(self) -> Gcra:
         return Gcra(self.refill_rps, self.capacity)
 
@@ -24,6 +28,10 @@ class LeakyBucketConfig(StrictModel):
 
     algorithm: Literal["leaky_bucket"]
     leak_rps: PositiveFloat
+
+    @property
+    def rate_rps(self) -> float:
+        return self.leak_rps
 
     def build(self) -> Gcra:
         return Gcra(self.leak_rps, burst=1)

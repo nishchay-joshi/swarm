@@ -37,7 +37,7 @@ commit as every feature. For the reasoning behind the design, see
 | F14 Leaky bucket | Done |
 | F15 Queue metrics | Done |
 | F16 Failure injection | Done |
-| F17 Virtual users | Planned |
+| F17 Virtual users | Done |
 | F18 Live dashboard | Planned |
 | F19 CSV export and `report` command | Planned |
 | F20 HTML report | Planned |
@@ -79,6 +79,8 @@ workload.yaml
   -> engine/runner.py       wire everything below together
        workloads/           what rate is wanted, and which endpoint
        engine/scheduler.py  turn the rate into send times
+       engine/users.py      or let virtual users decide the send times
+       engine/source.py     turn send times into jobs until the test ends
        engine/executor.py   bounded queue, overload policy, worker pool
        limits/              hold requests back to a maximum rate
        failures/            carry out planned faults around the real request
@@ -103,6 +105,7 @@ Step by step:
 2. `arrival_offsets` turns segments into send times by following the integral of the rate.
    Uniform arrivals fall exactly one request apart. Poisson arrivals are randomly spaced around
    the same average.
+   With virtual users, `engine/users.py` produces the send times instead of steps 1 to 3.
 3. `pace` waits for each send time and releases the job. If it is behind, it releases overdue
    jobs back to back and never skips one. It does not look at responses: this is an *open loop*.
 4. The executor admits the job if fewer than `max_in_flight` are unfinished. Otherwise the
@@ -154,7 +157,7 @@ Unknown keys, duplicate keys and invalid values are rejected with the name of th
 |---|---|---|
 | `duration_s` | 30 | Measured time |
 | `warmup_s` | 0 | Extra time before measurement, at the starting rate, not in the statistics |
-| `rate_rps` | 10 | Requests per second |
+| `rate_rps` | 10 | Requests per second. Not allowed with `virtual_users` |
 | `concurrency` | 50 | Requests on the wire at once, and connection pool size |
 | `max_in_flight` | 2 x concurrency | On the wire plus queued |
 | `timeout_s` | 10 | Per request, from sending to the last byte |
@@ -165,6 +168,7 @@ Unknown keys, duplicate keys and invalid values are rejected with the name of th
 |---|---|---|
 | `profile` | `{type: constant}` | How the rate changes over time |
 | `arrivals` | `uniform` | `uniform` (evenly spaced) or `poisson` (random spacing) |
+| `virtual_users` | none | Closed-loop mode, see below |
 | `seed` | random | Repeats the same schedule; the seed used is always in the report |
 | `endpoints` | required | One or more, see below |
 
@@ -206,6 +210,31 @@ write multipliers as plain requests per second.
 
 Every pattern works with both kinds of `arrivals`. Warmup runs at the pattern's *starting* rate, so
 a ramp from 0 has a silent warmup.
+
+#### Virtual users (`virtual_users`)
+
+By default TrafficLab is an open loop: requests arrive at the configured rate however slow the
+backend is. With `virtual_users`, a fixed number of users each send a request, wait for the outcome,
+pause to think, and repeat.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `count` | required | Number of users |
+| `think_time_s` | 1 | Pause between an outcome and the next request |
+| `think_distribution` | `fixed` | Or `exponential`, with `think_time_s` as the average |
+
+```yaml
+test: {duration_s: 60, concurrency: 200}
+workload:
+  virtual_users: {count: 200, think_time_s: 2, think_distribution: exponential}
+```
+
+Users set the pace, so `rate_rps`, `profile` and `arrivals` can't be used with them, and
+`max_in_flight` must be at least `count`. Users beyond `concurrency` wait in the queue.
+
+**Which to use?** Use the open loop to find out what happens when more traffic arrives than the
+backend can take. In a closed loop a slow backend receives fewer requests, which hides overload. Use
+virtual users when the real clients behave that way, such as a fixed pool of workers.
 
 ### `queue`
 
@@ -271,7 +300,9 @@ failure_injection:
 ### `safety`
 
 `max_rate_rps` (1000) and `max_duration_s` (3600, warmup included). A run whose peak rate or
-length is above them is rejected.
+length is above them is rejected. The rate of
+virtual users can't be known in advance, so for them `max_rate_rps` is enforced while running, with
+bursts of up to 50 ms.
 
 ### Secrets
 
@@ -481,3 +512,11 @@ the same faults on every run. `failures/handler.py` wraps the real request handl
 Injected failures have their own origin, so they can't be mistaken for backend failures, and injected
 delays are measured and subtracted from backend latency.
 Tests: `tests/unit/test_failures.py`, `tests/integration/test_run.py`.
+
+### F17 Virtual users
+
+`engine/users.py` keeps each user as an entry in a queue of due times rather than as a task, so
+thousands of users cost little. A user becomes due again when their request has an outcome of any kind.
+The safety ceiling is enforced by a token bucket while the test runs, and remote targets always ask for
+confirmation. Job creation moved from the runner to `engine/source.py`.
+Tests: `tests/integration/test_virtual_users.py`.

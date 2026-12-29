@@ -4,8 +4,8 @@ import asyncio
 import logging
 import random
 import secrets
-from collections.abc import AsyncIterator, Callable, Sequence
-from contextlib import AbstractAsyncContextManager, aclosing
+from collections.abc import Callable, Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -13,18 +13,19 @@ from trafficlab.config.models import Config
 from trafficlab.engine.clock import Clock, MonotonicClock
 from trafficlab.engine.executor import Executor
 from trafficlab.engine.handler import transport_handler
+from trafficlab.engine.safety import build_limiter
 from trafficlab.engine.scheduler import arrival_offsets, pace
+from trafficlab.engine.source import JobSource
+from trafficlab.engine.users import VirtualUsers
 from trafficlab.failures import FaultPlanner, injecting_handler
 from trafficlab.limits import RateGate
 from trafficlab.metrics import LoadGauge, Recorder
-from trafficlab.models import Job
+from trafficlab.models import Outcome
 from trafficlab.transport.aiohttp_transport import AiohttpTransport
 from trafficlab.transport.base import Request, Transport
 from trafficlab.workloads.selector import WeightedSelector
 
 _TICK_S = 1.0
-# Arrivals due just before the end may be released slightly after it, but not later than this.
-_RELEASE_GRACE_S = 0.5
 _log = logging.getLogger(__name__)
 
 TransportFactory = Callable[[int], AbstractAsyncContextManager[Transport]]
@@ -59,6 +60,7 @@ async def run_test(
     offsets = arrival_offsets(
         config.segments(), config.workload.arrivals, random.Random(f"{seed}:arrivals")
     )
+    limiter = build_limiter(config)
     injection = config.failure_injection
     if injection is not None and not injection.enabled:
         injection = None
@@ -73,21 +75,31 @@ async def run_test(
     load = LoadGauge(max_in_flight, max_in_flight - config.test.concurrency, measure_from)
     measure_until = measure_from + config.test.duration_s
     stopped_at: float | None = None
-    unreleased = 0
+    users = None
+    if config.workload.virtual_users is not None:
+        users = VirtualUsers(
+            config.workload.virtual_users,
+            random.Random(f"{seed}:users"),
+            clock,
+            start=start,
+            until=measure_until,
+        )
 
-    async def jobs() -> AsyncIterator[Job]:
-        nonlocal unreleased
-        async with aclosing(pace(offsets, clock, start)) as arrivals:
-            async for intended in arrivals:
-                released = clock.now()
-                if released > measure_until + _RELEASE_GRACE_S:
-                    unreleased = 1 + sum(1 for _ in offsets)
-                    break
-                fault = planner.plan(intended - measure_from) if planner else None
-                yield Job(selector.pick(), intended, released, fault)
-        # The last arrival precedes the end of the window; finish the window.
-        await clock.sleep_until(measure_until)
-        load.close(clock.now())
+    source = JobSource(
+        users.arrivals() if users else pace(offsets, clock, start),
+        selector,
+        planner,
+        load,
+        clock,
+        measure_from=measure_from,
+        measure_until=measure_until,
+        count_remaining=lambda: 0 if users else sum(1 for _ in offsets),
+    )
+
+    def record(outcome: Outcome) -> None:
+        recorder.record(outcome)
+        if users:
+            users.completed()
 
     async def note_stop() -> None:
         nonlocal stopped_at
@@ -103,11 +115,11 @@ async def run_test(
             handler = injecting_handler(handler, timeouts_s, clock)
         executor = Executor(
             handler,
-            recorder.record,
+            record,
             concurrency=config.test.concurrency,
             max_in_flight=max_in_flight,
             policy=config.queue.overload,
-            gate=RateGate(config.rate_limiter.build(), clock) if config.rate_limiter else None,
+            gate=RateGate(limiter, clock) if limiter else None,
             on_load_change=lambda in_flight, queued: load.update(clock.now(), in_flight, queued),
         )
 
@@ -122,7 +134,7 @@ async def run_test(
             ticker = group.create_task(tick())
             stop_watcher = group.create_task(note_stop())
             await executor.run(
-                jobs(),
+                source.jobs(),
                 stop=stop,
                 force=force,
                 drain_timeout_s=drain_timeout_s,
@@ -135,4 +147,4 @@ async def run_test(
     if stopped_at is not None:
         window = min(window, max(0.0, stopped_at - measure_from))
     _log.info("run_finished offered=%d interrupted=%s", recorder.totals.offered, stop.is_set())
-    return RunResult(recorder, load, seed, started_at, window, stop.is_set(), unreleased)
+    return RunResult(recorder, load, seed, started_at, window, stop.is_set(), source.unreleased)

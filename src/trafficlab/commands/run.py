@@ -22,6 +22,13 @@ from trafficlab.reporting.console import print_summary
 from trafficlab.transport.base import Request
 
 
+def _describe_load(config: Config) -> str:
+    users = config.workload.virtual_users
+    if users is not None:
+        return f"{users.count} virtual users, at most {config.safety.max_rate_rps:g} req/s,"
+    return f"Profile {config.workload.profile.type}, peak {config.peak_rps():g} req/s"
+
+
 async def _run_interruptible(config: Config, requests: Sequence[Request]) -> RunResult:
     """First Ctrl+C stops scheduling and drains; a second one cancels what is left.
 
@@ -65,7 +72,7 @@ def run(
             raise TrafficLabError(f"output folder does not exist: {output.parent}")
         console.print(
             f"Target: {config.target.base_url}\n"
-            f"Profile {config.workload.profile.type}, peak {config.peak_rps():g} req/s "
+            f"{_describe_load(config)} "
             f"for {config.test.duration_s:g}s "
             f"(+{config.test.warmup_s:g}s warmup), concurrency {config.test.concurrency}, "
             f"{len(requests)} endpoint(s)",

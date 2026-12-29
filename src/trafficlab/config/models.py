@@ -11,6 +11,7 @@ from trafficlab.limits.config import RateLimiter
 from trafficlab.models.strict import NonNegativeFloat, PositiveFloat, StrictModel
 from trafficlab.workloads import ConstantProfile, Profile, Segment
 
+DEFAULT_RATE_RPS = 10.0
 QueryValue = str | int | float | bool
 
 
@@ -31,6 +32,11 @@ class OverloadPolicy(StrEnum):
 class ArrivalProcess(StrEnum):
     UNIFORM = "uniform"
     POISSON = "poisson"
+
+
+class ThinkDistribution(StrEnum):
+    FIXED = "fixed"
+    EXPONENTIAL = "exponential"
 
 
 class TargetConfig(StrictModel):
@@ -54,7 +60,7 @@ class TargetConfig(StrictModel):
 class TestConfig(StrictModel):
     duration_s: PositiveFloat = 30.0
     warmup_s: NonNegativeFloat = 0.0
-    rate_rps: PositiveFloat = 10.0
+    rate_rps: PositiveFloat | None = None  # 10 unless virtual users set the pace
     concurrency: int = Field(default=50, ge=1, le=10_000)
     max_in_flight: int | None = Field(default=None, ge=1, le=1_000_000)
     timeout_s: PositiveFloat = 10.0
@@ -93,9 +99,18 @@ class EndpointConfig(StrictModel):
         return value
 
 
+class VirtualUsersConfig(StrictModel):
+    """Closed loop: ``count`` users who each wait for a response before the next request."""
+
+    count: int = Field(ge=1, le=100_000)
+    think_time_s: NonNegativeFloat = 1.0
+    think_distribution: ThinkDistribution = ThinkDistribution.FIXED
+
+
 class WorkloadConfig(StrictModel):
     profile: Profile = Field(default_factory=ConstantProfile)
     arrivals: ArrivalProcess = ArrivalProcess.UNIFORM
+    virtual_users: VirtualUsersConfig | None = None
     seed: int | None = Field(default=None, ge=0)
     endpoints: list[EndpointConfig] = Field(min_length=1)
 
@@ -124,17 +139,38 @@ class Config(StrictModel):
     def _check_safety(self) -> Self:
         if self.test.duration_s + self.test.warmup_s > self.safety.max_duration_s:
             raise ValueError("test.duration_s plus warmup_s exceeds safety.max_duration_s")
-        if self.peak_rps() > self.safety.max_rate_rps:
+        if self.workload.virtual_users is not None:
+            self._check_virtual_users(self.workload.virtual_users)
+        elif max(max(s.start_rps, s.end_rps) for s in self.segments()) > self.safety.max_rate_rps:
             raise ValueError("the peak rate exceeds safety.max_rate_rps")
         return self
 
+    def _check_virtual_users(self, users: VirtualUsersConfig) -> None:
+        if self.test.rate_rps is not None:
+            raise ValueError("test.rate_rps cannot be combined with virtual_users")
+        if self.workload.profile.type != "constant":
+            raise ValueError("workload.profile cannot be combined with virtual_users")
+        if self.workload.arrivals is not ArrivalProcess.UNIFORM:
+            raise ValueError("workload.arrivals cannot be combined with virtual_users")
+        if users.count > self.test.effective_max_in_flight:
+            raise ValueError(
+                "test.max_in_flight must be at least virtual_users.count, "
+                "because every user can have a request waiting"
+            )
+        if self.rate_limiter and self.rate_limiter.rate_rps > self.safety.max_rate_rps:
+            raise ValueError("the rate limiter's rate exceeds safety.max_rate_rps")
+
     def segments(self) -> list[Segment]:
         """Warmup, at the profile's starting rate, followed by the measured profile."""
-        measured = self.workload.profile.segments(self.test.rate_rps, self.test.duration_s)
+        rate_rps = self.test.rate_rps or DEFAULT_RATE_RPS
+        measured = self.workload.profile.segments(rate_rps, self.test.duration_s)
         if self.test.warmup_s == 0:
             return measured
         first = measured[0].start_rps
         return [Segment(self.test.warmup_s, first, first), *measured]
 
-    def peak_rps(self) -> float:
+    def peak_rps(self) -> float | None:
+        """None for virtual users, whose rate depends on how fast the backend answers."""
+        if self.workload.virtual_users is not None:
+            return None
         return max(max(s.start_rps, s.end_rps) for s in self.segments())
