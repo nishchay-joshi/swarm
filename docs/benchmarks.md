@@ -7,7 +7,7 @@ features (F10 to F17) were added.
 
 - Linux VM (kernel 6.8, glibc 2.35), 4 vCPUs on an Intel Core Ultra 5 125H, 3.9 GB RAM
 - Python 3.12.16, aiohttp 3.14.5, hdrhistogram 0.10.8, pydantic 2.14.4
-- Client and server share the machine. **Windows has not been measured.**
+- Client and server share the machine. Windows results are in their own section below.
 
 ## Method
 
@@ -75,6 +75,30 @@ The overload rows offer 20,000 rps.
 | c=100 | 1866 (1848-1874) | 90.4 | 0.54 / 3.34 | 113.0 | 58 | 55 | 9 |
 | c=500 | 4241 (4170-4947) | 77.4 | 34.59 / 113.41 | 338.2 | 99 | 61 | 17 |
 | c=1000 | 4236 (3841-4552) | 62.3 | 695.81 / 1380.35 | 1703.9 | 100 | 68 | 18 |
+
+## Windows
+
+Windows 11 (build 26300) on the same computer, natively, 18 logical CPUs, Python 3.14.3. Loopback
+layer, 5 s per sample. **Measured before two fixes** that these numbers led to: 1 ms timers, and
+cheaper statistics.
+
+| scenario | achieved rps (min-max) | dropped % | lag p50 / p99 ms | response p99 ms | CPU % | peak RSS MB |
+|---|---|---|---|---|---|---|
+| 500 rps uniform | 500 (499-500) | 0.0 | 4.63 / 14.46 | 23.6 | 19 | 61 |
+| 500 rps poisson | 507 (507-508) | 0.0 | 4.10 / 16.56 | 28.7 | 20 | 62 |
+| 2000 rps uniform | 1997 (1996-1999) | 0.0 | 1.79 / 13.36 | 19.3 | 55 | 64 |
+| 2000 rps poisson | 1948 (1948-1949) | 0.0 | 2.29 / 13.47 | 20.7 | 46 | 64 |
+| 3000 rps | 2994 (2992-2998) | 0.0 | 2.08 / 13.10 | 21.2 | 54 | 66 |
+| 5000 rps | 4999 (4993-5000) | 0.0 | 0.32 / 10.38 | 18.1 | 83 | 68 |
+| 10000 rps | 5909 (5908-6422) | 40.5 | 7.89 / 19.39 | 49.2 | 97 | 68 |
+| overload c=10 | 5263 (5247-6125) | 73.7 | 0.82 / 2.40 | 8.0 | 97 | 61 |
+| overload c=100 | 5480 (5256-5973) | 72.5 | 7.89 / 19.77 | 57.1 | 94 | 68 |
+| overload c=500 | 4678 (4611-5077) | 74.9 | 97.47 / 256.38 | 444.4 | 95 | 102 |
+| overload c=1000 | 4175 (3531-5676) | 50.4 | 1961.98 / 3092.48 | 3364.9 | 97 | 143 |
+
+- Throughput is as good as on Linux: 5,000 rps is met without drops.
+- Pacing was worse. p99 lag of 10 to 17 ms at rates it could easily sustain is the 15.6 ms Windows
+  timer tick, not load. The fix has not been measured on Windows yet.
 
 ## What this shows
 

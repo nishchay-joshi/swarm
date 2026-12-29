@@ -5,7 +5,8 @@ what happens to your backend when real-world traffic hits it?
 
 **Status:** early development. Tests run from the command line and write a JSON report.
 The documentation has a table of what works so far.
-Start with [docs/workflow.md](docs/workflow.md), the full documentation. The design and its reasons
+[docs/summary.md](docs/summary.md) is a one-page overview and [docs/workflow.md](docs/workflow.md) the full
+documentation. The design and its reasons
 are in [docs/architecture.md](docs/architecture.md).
 
 Use it only against systems you own or are explicitly authorised to test.
@@ -51,7 +52,7 @@ trafficlab run configs/example.yaml --duration 30 --rate 200 --concurrency 50 -o
 ## Performance
 
 On a 4-vCPU Linux VM the generator met rates up to 3,000 req/s over loopback and topped out
-at roughly 4,000 to 5,500 req/s. Windows has not been measured. See [docs/benchmarks.md](docs/benchmarks.md).
+at roughly 4,000 to 5,500 req/s. Windows 11 met 5,000 req/s. See [docs/benchmarks.md](docs/benchmarks.md).
 
 ```bash
 python benchmarks/generator.py loopback

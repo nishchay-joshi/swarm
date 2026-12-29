@@ -1,0 +1,46 @@
+# TrafficLab in brief
+
+TrafficLab sends realistic HTTP traffic to a backend and shows how it copes. You describe the traffic
+in a YAML file, run one command and get a report.
+
+```bash
+trafficlab run configs/example.yaml
+```
+
+## What it can do
+
+- **Shape traffic**: constant, ramps, spikes, bursts or a custom schedule, evenly spaced or random
+  (Poisson), spread over weighted endpoints. Or simulate a fixed number of users who wait for each
+  response.
+- **Apply backpressure**: limit concurrency and queue size, choose what happens on overload, and add a
+  token or leaky bucket rate limiter.
+- **Inject faults**: failures, timeouts and heavy-tailed delays, always reported apart from the
+  backend's own errors.
+- **Measure honestly**: latency counts from when a request *should* have been sent, so a slow backend
+  can't hide its delays. Reports warn when a result shouldn't be trusted.
+- **Stay safe**: hard limits on rate and duration, confirmation for remote targets, no secrets in
+  reports.
+
+## How it works
+
+```
+YAML -> schedule -> bounded queue -> rate limiter -> workers -> your backend
+                                                        |
+                                         statistics -> report
+```
+
+It is Python 3.12+ with asyncio and aiohttp, in one process on one CPU core. A fixed set of workers
+sends the requests, so memory depends on the configuration and not on how long a test runs.
+
+## What to expect
+
+One process keeps up with roughly 3,000 to 5,000 requests per second against a local server. Beyond
+that TrafficLab is the bottleneck, and its report says so.
+
+## Where to go next
+
+| Document | For |
+|---|---|
+| [workflow.md](workflow.md) | Everything: usage, settings, reading results, code tour, feature log |
+| [architecture.md](architecture.md) | Why it is designed this way, and the roadmap |
+| [benchmarks.md](benchmarks.md) | How fast TrafficLab itself is |

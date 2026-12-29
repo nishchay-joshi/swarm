@@ -29,7 +29,7 @@ commit as every feature. For the reasoning behind the design, see
 | F6 Executor and overload policies | Done |
 | F7 Statistics | Done |
 | F8 `run` command and JSON report | Done |
-| F9 Generator benchmarks | Done on Linux, Windows not measured |
+| F9 Generator benchmarks | Done on Linux and Windows |
 | F10 Ramp-up and ramp-down | Done |
 | F11 Spike and bursty | Done |
 | F12 Custom schedules | Done |
