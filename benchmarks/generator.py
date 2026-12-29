@@ -1,6 +1,6 @@
 """Benchmark the generator in three layers. Each sample runs in a fresh process.
 
-Usage: python benchmarks/generator.py {null,loopback,delayed} [--repeats 3] [--duration 5]
+Usage: python benchmarks/generator.py {null,features,loopback,delayed} [--repeats 3] [--duration 5]
 """
 
 import argparse
@@ -12,6 +12,7 @@ import statistics
 import subprocess
 import sys
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
@@ -27,15 +28,67 @@ from trafficlab.transport.base import Request, Response
 
 PORT = 8799
 DELAY_MS = 50
-# (label, offered rate, concurrency, arrival process)
-SCENARIOS: dict[str, list[tuple[str, int, int, str]]] = {
-    "null": [(f"{r} rps", r, 100, "uniform") for r in (1_000, 5_000, 10_000, 20_000, 40_000)],
-    "loopback": [
-        *[(f"{r} rps {a}", r, 100, a) for r in (500, 2_000) for a in ("uniform", "poisson")],
-        *[(f"{r} rps", r, 100, "uniform") for r in (5_000, 10_000)],
-        *[(f"overload c={c}", 20_000, c, "uniform") for c in (10, 100, 500, 1_000)],
+NO_NETWORK = ("null", "features")
+
+
+@dataclass(frozen=True)
+class Scenario:
+    label: str
+    rate: float | None
+    concurrency: int = 100
+    workload: dict[str, Any] = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+FEATURE_RATE = 10_000
+BURSTS = {"type": "bursty", "high_rps": 15_000, "high_s": 0.5, "low_s": 0.5}
+LATENCY = {"probability": 0.05, "delay_ms": 5, "distribution": "lognormal"}
+SCENARIOS: dict[str, list[Scenario]] = {
+    "null": [Scenario(f"{r} rps", r) for r in (1_000, 5_000, 10_000, 20_000, 40_000)],
+    # Same offered rate (except where noted), so that CPU use shows what each feature costs.
+    "features": [
+        Scenario("constant", FEATURE_RATE),
+        Scenario("poisson", FEATURE_RATE, workload={"arrivals": "poisson"}),
+        Scenario("ramp_up (mean 5000)", FEATURE_RATE, workload={"profile": {"type": "ramp_up"}}),
+        Scenario("bursty 5000/15000", 5_000, workload={"profile": BURSTS}),
+        Scenario(
+            "injection on",
+            FEATURE_RATE,
+            extra={"failure_injection": {"http_error_probability": 0.05, "latency": LATENCY}},
+        ),
+        Scenario(
+            "token bucket, not limiting",
+            FEATURE_RATE,
+            extra={
+                "rate_limiter": {
+                    "algorithm": "token_bucket",
+                    "capacity": 1_000,
+                    "refill_rps": 20_000,
+                }
+            },
+        ),
+        Scenario(
+            "leaky bucket 1000",
+            2_000,
+            extra={"rate_limiter": {"algorithm": "leaky_bucket", "leak_rps": 1_000}},
+        ),
+        Scenario(
+            "1000 virtual users",
+            None,
+            concurrency=1_000,
+            workload={"virtual_users": {"count": 1_000, "think_time_s": 0.1}},
+        ),
     ],
-    "delayed": [(f"c={c}", 20_000, c, "uniform") for c in (10, 100, 500, 1_000)],
+    "loopback": [
+        *[
+            Scenario(f"{r} rps {a}", r, workload={"arrivals": a})
+            for r in (500, 2_000)
+            for a in ("uniform", "poisson")
+        ],
+        *[Scenario(f"{r} rps", r) for r in (3_000, 5_000, 10_000)],
+        *[Scenario(f"overload c={c}", 20_000, c) for c in (10, 100, 500, 1_000)],
+    ],
+    "delayed": [Scenario(f"c={c}", 20_000, c) for c in (10, 100, 500, 1_000)],
 }
 
 
@@ -62,6 +115,7 @@ class NullTransport:
 
 
 async def sample(args: argparse.Namespace) -> dict[str, Any]:
+    scenario = SCENARIOS[args.layer][args.sample]
     config = parse_config(
         json.dumps(
             {
@@ -69,15 +123,16 @@ async def sample(args: argparse.Namespace) -> dict[str, Any]:
                 "test": {
                     "duration_s": args.duration,
                     "warmup_s": 1,
-                    "rate_rps": args.rate,
-                    "concurrency": args.concurrency,
+                    "rate_rps": scenario.rate,
+                    "concurrency": scenario.concurrency,
                 },
-                "workload": {"seed": 1, "arrivals": args.arrivals, "endpoints": [{"path": "/"}]},
+                "workload": {"seed": 1, "endpoints": [{"path": "/"}], **scenario.workload},
                 "safety": {"max_rate_rps": 1_000_000},
+                **scenario.extra,
             }
         )
     )
-    factory: TransportFactory = NullTransport if args.layer == "null" else AiohttpTransport
+    factory: TransportFactory = NullTransport if args.layer in NO_NETWORK else AiohttpTransport
     process = psutil.Process()
     peak = 0
 
@@ -114,7 +169,7 @@ async def sample(args: argparse.Namespace) -> dict[str, Any]:
 
 def drive(args: argparse.Namespace) -> None:
     server = None
-    if args.layer != "null":
+    if args.layer not in NO_NETWORK:
         delay = str(DELAY_MS if args.layer == "delayed" else 0)
         server = subprocess.Popen(
             [sys.executable, str(Path(__file__).with_name("server.py")), str(PORT), delay],
@@ -132,7 +187,8 @@ def drive(args: argparse.Namespace) -> None:
         "| CPU % | peak RSS MB | server CPU % |\n|---|---|---|---|---|---|---|---|"
     )
     try:
-        for label, rate, concurrency, arrivals in SCENARIOS[args.layer]:
+        for index, scenario in enumerate(SCENARIOS[args.layer]):
+            label = scenario.label
             if args.only not in label:
                 continue
             samples, server_cpu = [], []
@@ -141,8 +197,7 @@ def drive(args: argparse.Namespace) -> None:
                 before = sum(watched.cpu_times()[:2]) if watched else 0.0
                 started = time.perf_counter()
                 command = [sys.executable, __file__, args.layer, "--duration", str(args.duration)]
-                command += ["--rate", str(rate), "--concurrency", str(concurrency)]
-                command += ["--arrivals", arrivals, "--sample"]
+                command += ["--sample", str(index)]
                 samples.append(json.loads(subprocess.check_output(command, timeout=120)))
                 if watched:
                     used = sum(watched.cpu_times()[:2]) - before
@@ -170,12 +225,9 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--duration", type=float, default=5)
     parser.add_argument("--only", default="", help="Run scenarios whose name contains this.")
-    parser.add_argument("--sample", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--rate", type=int, help=argparse.SUPPRESS)
-    parser.add_argument("--concurrency", type=int, help=argparse.SUPPRESS)
-    parser.add_argument("--arrivals", help=argparse.SUPPRESS)
+    parser.add_argument("--sample", type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.sample:
+    if args.sample is not None:
         print(json.dumps(asyncio.run(sample(args))))
     else:
         drive(args)
