@@ -38,7 +38,8 @@ sends the requests, so memory depends on the configuration and not on how long a
 ## What to expect
 
 One process kept up with 5,000 requests per second against a local server on Linux. On Windows 11 it
-met 3,000 in every run and 5,000 in some. Somewhere above that Swarm becomes the bottleneck, and its report says so.
+managed about 3,000 reliably and 5,000 at times. Above that Swarm becomes the bottleneck, and its report
+says so.
 
 ## Where to go next
 

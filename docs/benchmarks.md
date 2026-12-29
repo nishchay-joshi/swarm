@@ -84,7 +84,7 @@ The overload rows offer 20,000 rps.
 ## Windows
 
 Windows 11 (build 26300) on the same computer, natively, 18 logical CPUs, Python 3.14.3. Loopback
-layer, 5 s per sample. The numbers led to several fixes, so there are two runs.
+layer, 5 s per sample. The numbers led to several fixes, so there are three runs.
 
 ### First run: default timers, slow histogram (5 s per sample)
 
@@ -122,9 +122,44 @@ layer, 5 s per sample. The numbers led to several fixes, so there are two runs.
   13 to 1.8 ms.
 - **It was not reliable.** Several rates had p99 lag of 15 to 125 ms, and samples of the same scenario
   differed widely (583 to 4,907 rps in the last row). The timer test failed too: Windows appears to have
-  ignored the request for fine timers in that process. Swarm now opts out of that; the effect is not measured yet.
+  ignored the request for fine timers in that process. The third
+  run opts out of that.
 - **Throughput did not improve**, and 5,000 rps was met in only some of the samples. With this much
   variation, the run says little about the faster histogram.
+
+### Third run: 1 ms timers that Windows may not ignore (3 s per sample)
+
+| scenario | achieved rps (min-max) | dropped % | lag p50 / p99 ms | response p99 ms | CPU % | peak RSS MB | server CPU % |
+|---|---|---|---|---|---|---|---|
+| 500 rps uniform | 500 (453-500) | 0.0 | 0.69 / 29.70 | 84.5 | 21 | 63 | 4 |
+| 500 rps poisson | 518 (518-518) | 0.0 | 0.61 / 13.15 | 21.1 | 22 | 61 | 3 |
+| 2000 rps uniform | 1995 (121-1998) | 0.1 | 0.39 / 27.86 | 99.4 | 46 | 68 | 10 |
+| 2000 rps poisson | 1898 (1884-1970) | 1.9 | 0.59 / 48.51 | 149.0 | 55 | 69 | 14 |
+| 3000 rps | 2991 (2979-3000) | 0.3 | 0.23 / 4.09 | 63.8 | 72 | 69 | 22 |
+| 5000 rps | 4796 (4670-5000) | 4.0 | 0.19 / 36.06 | 95.4 | 87 | 69 | 23 |
+| 10000 rps | 5915 (3223-6480) | 40.3 | 7.23 / 21.34 | 54.7 | 93 | 69 | 24 |
+| overload c=10 | 5495 (4986-5702) | 72.5 | 0.78 / 3.55 | 9.9 | 93 | 62 | 23 |
+| overload c=100 | 6134 (5874-6201) | 69.0 | 7.20 / 19.49 | 59.4 | 95 | 69 | 26 |
+| overload c=500 | 5336 (4088-5534) | 71.7 | 53.44 / 113.09 | 314.6 | 93 | 102 | 25 |
+| overload c=1000 | 4147 (3887-4212) | 50.7 | 1460.22 / 1922.05 | 2203.6 | 90 | 143 | 30 |
+
+`python benchmarks/timers.py`, lateness of a 3 ms sleep:
+
+| | median ms | p99 ms |
+|---|---|---|
+| asyncio, system default | 13.11 | 64.06 |
+| thread, system default | 0.90 | 35.18 |
+| asyncio, with Swarm's fine timers | 0.93 | 36.92 |
+| thread, with Swarm's fine timers | 0.70 | 78.37 |
+
+- **The timer fix works.** A typical sleep is now 0.9 ms late instead of 13 ms, and the timer test passes.
+- **Occasional long pauses remain**, and p99 lag with them. They are not specific to Swarm: a plain thread
+  that only sleeps, without Swarm's timers, was also 35 ms late at p99. The cause on this machine is not
+  known. Other programs, power saving and the mix of fast and slow cores are all possible.
+- **Expect about 3,000 rps on this machine.** It averaged 2,991 with 0.3% dropped here and lost nothing in
+  the other two runs. 5,000 rps was met in every sample of the first run only.
+- One 2,000 rps sample completed only 121 per second, so a single short run can be badly off. Repeat
+  tests, and check scheduler lag in the report before trusting one.
 
 ## Soak test
 
