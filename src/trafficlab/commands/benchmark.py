@@ -31,7 +31,7 @@ def benchmark(
     except ModuleNotFoundError as error:
         if error.name != "psutil":
             raise
-        typer.echo("Error: install psutil first: pip install 'trafficlab[benchmark]'", err=True)
+        typer.echo("Error: this command needs psutil: python -m pip install psutil", err=True)
         raise typer.Exit(2) from error
 
     layers = [item.value for item in Layer if item is not Layer.ALL]

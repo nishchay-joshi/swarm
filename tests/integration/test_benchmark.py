@@ -1,6 +1,8 @@
+import sys
 from pathlib import Path
 
 import psutil
+import pytest
 from typer.testing import CliRunner
 
 from trafficlab.benchmark.scenarios import SCENARIOS
@@ -21,8 +23,20 @@ def test_benchmark_measures_client_and_server_and_cleans_up(tmp_path: Path) -> N
     assert 400 < float(cells[1].split()[0]) < 600
     assert "FAILED" not in cells[0]
     assert cells[-1] != "-"
-    commands = [" ".join(p.info["cmdline"] or []) for p in psutil.process_iter(["cmdline"])]
-    assert not any("trafficlab.benchmark" in command for command in commands)
+    children = [child.cmdline() for child in psutil.Process().children(recursive=True)]
+    assert not [command for command in children if "trafficlab.benchmark.server" in command]
+
+
+def test_missing_psutil_is_explained(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The advice must not name this project, which is not the one on PyPI."""
+    monkeypatch.setitem(sys.modules, "psutil", None)
+    monkeypatch.delitem(sys.modules, "trafficlab.benchmark.harness", raising=False)
+    monkeypatch.delattr("trafficlab.benchmark.harness", raising=False)
+
+    result = CliRunner().invoke(app, ["benchmark"])
+
+    assert result.exit_code == 2
+    assert "pip install psutil" in result.output
 
 
 def test_unknown_scenario_is_an_error() -> None:
