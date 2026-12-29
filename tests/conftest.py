@@ -19,6 +19,9 @@ class VirtualClock:
         self.time = max(self.time, deadline)
         await asyncio.sleep(0)
 
+    async def sleep_until_precisely(self, deadline: float) -> None:
+        await self.sleep_until(deadline)
+
 
 @dataclass
 class Server:

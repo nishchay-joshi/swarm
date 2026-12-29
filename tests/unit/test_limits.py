@@ -8,8 +8,9 @@ from hypothesis import strategies as st
 
 from tests.conftest import VirtualClock
 from trafficlab.config.models import OverloadPolicy
+from trafficlab.engine.clock import MonotonicClock
 from trafficlab.engine.executor import Executor
-from trafficlab.limits import Gcra, RateGate
+from trafficlab.limits import Gcra, LeakyBucketConfig, RateGate
 from trafficlab.models import Job, Origin, Outcome
 
 
@@ -37,6 +38,16 @@ def test_no_window_ever_exceeds_the_allowance(rate: float, burst: int, gaps: lis
             assert last - first + 1 <= allowed + 1e-6
 
 
+@given(
+    rate=st.floats(0.5, 1000),
+    gaps=st.lists(st.sampled_from([0.0, 0.001, 0.05, 1.0]), min_size=2, max_size=150),
+)
+def test_leaky_bucket_never_sends_closer_than_its_interval(rate: float, gaps: list[float]) -> None:
+    limiter = LeakyBucketConfig(algorithm="leaky_bucket", leak_rps=rate).build()
+
+    assert all(b - a >= 1 / rate - 1e-9 for a, b in pairwise(admit(limiter, gaps)))
+
+
 def test_token_bucket_allows_a_burst_then_the_refill_rate() -> None:
     times = admit(Gcra(rate_rps=10, burst=5), [0.0] * 25)
 
@@ -55,6 +66,21 @@ def test_idle_time_refills_the_bucket_only_up_to_its_capacity() -> None:
 def test_invalid_limits_are_rejected(rate: float, burst: int) -> None:
     with pytest.raises(ValueError, match="require"):
         Gcra(rate, burst)
+
+
+async def test_leaky_bucket_delivers_its_rate_on_a_real_clock() -> None:
+    """Regression: late timers cost 40% of the rate at 1000/s, as spacing forbids catching up."""
+    clock = MonotonicClock()
+    gate = RateGate(Gcra(rate_rps=1000, burst=1), clock)
+    sent: list[float] = []
+    while len(sent) < 500:
+        await gate.ready()
+        gate.consume()
+        sent.append(clock.now())
+    gaps = sorted(b - a for a, b in pairwise(sent))
+
+    # The median, so that a pause of the test machine cannot fail the test.
+    assert 0.0009 < gaps[len(gaps) // 2] < 0.0012
 
 
 async def run_gated(

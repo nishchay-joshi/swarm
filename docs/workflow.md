@@ -34,7 +34,7 @@ commit as every feature. For the reasoning behind the design, see
 | F11 Spike and bursty | Done |
 | F12 Custom schedules | Done |
 | F13 Token bucket | Done |
-| F14 Leaky bucket | Planned |
+| F14 Leaky bucket | Done |
 | F15 Queue metrics | Planned |
 | F16 Failure injection | Planned |
 | F17 Virtual users | Planned |
@@ -221,6 +221,7 @@ it to model a client or gateway with a rate limit, and to see how backpressure a
 | `algorithm` | Behaviour | Fields |
 |---|---|---|
 | `token_bucket` | Lets a burst of `capacity` through, then `refill_rps` on average | `capacity`, `refill_rps` |
+| `leaky_bucket` | Evenly spaced, never closer than `1 / leak_rps`, no bursts | `leak_rps` |
 
 ```yaml
 rate_limiter: {algorithm: token_bucket, capacity: 100, refill_rps: 300}
@@ -389,3 +390,12 @@ timestamp instead of a token count. `limits/gate.py` waits for it. The executor 
 *before* taking a job off the queue, so waiting requests are still counted as queued and can still be
 dropped. Tests: `tests/unit/test_limits.py`, including a property test that no time window ever
 exceeds `capacity + rate x time`.
+
+### F14 Leaky bucket
+
+A shaper: requests leave at even intervals. It is the token bucket algorithm with a burst of 1, so
+there is no second implementation. Problem found and fixed: strict spacing means a late timer can
+never be made up for, and only 597 of 1,000 requests per second got through. The gate now polls the
+clock for the last stretch before each release (about 2 ms on Linux, one timer tick on Windows),
+which gave 978 of 1,000 at the cost of extra CPU time. The token bucket doesn't need this.
+Tests: `tests/unit/test_limits.py`.

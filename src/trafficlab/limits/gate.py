@@ -12,7 +12,11 @@ class RateGate:
     async def ready(self) -> None:
         """Wait until a request may pass, without using up the allowance."""
         ready_at = self._limiter.ready_at()
-        if ready_at > self._clock.now():
+        if ready_at <= self._clock.now():
+            return
+        if self._limiter.needs_precise_timing:
+            await self._clock.sleep_until_precisely(ready_at)
+        else:
             await self._clock.sleep_until(ready_at)
 
     def consume(self) -> None:

@@ -14,6 +14,8 @@ class Gcra:
         self._interval = 1.0 / rate_rps
         self._tolerance = (burst - 1) * self._interval
         self._full_at = float("-inf")
+        # Without a burst allowance, time lost to a late wake-up can never be caught up.
+        self.needs_precise_timing = burst == 1
 
     def ready_at(self) -> float:
         """Earliest time at which one request may pass."""

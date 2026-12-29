@@ -45,6 +45,9 @@ def test_overrides_replace_file_values() -> None:
         ("test: {rate_rps: 5000}", "safety.max_rate_rps"),
         ("test: {duration_s: 7200}", "safety.max_duration_s"),
         ("queue: {overload: explode}", "queue.overload"),
+        ("rate_limiter: {algorithm: sieve}", "rate_limiter"),
+        ("rate_limiter: {algorithm: token_bucket, refill_rps: 5}", "capacity"),
+        ("rate_limiter: {algorithm: leaky_bucket, leak_rps: 0}", "leak_rps"),
     ],
 )
 def test_bad_values_name_the_field(snippet: str, field: str) -> None:

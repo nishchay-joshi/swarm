@@ -1,6 +1,6 @@
 """Rate limiter settings. Each one describes itself to the shared algorithm."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field
 
@@ -19,4 +19,14 @@ class TokenBucketConfig(StrictModel):
         return Gcra(self.refill_rps, self.capacity)
 
 
-RateLimiter = TokenBucketConfig
+class LeakyBucketConfig(StrictModel):
+    """Evenly spaced output: at least ``1 / leak_rps`` between any two requests."""
+
+    algorithm: Literal["leaky_bucket"]
+    leak_rps: PositiveFloat
+
+    def build(self) -> Gcra:
+        return Gcra(self.leak_rps, burst=1)
+
+
+RateLimiter = Annotated[TokenBucketConfig | LeakyBucketConfig, Field(discriminator="algorithm")]
