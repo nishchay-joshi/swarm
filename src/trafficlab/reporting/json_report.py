@@ -16,6 +16,7 @@ from trafficlab.metrics import Counts
 
 SCHEMA_VERSION = 1
 _LAG_WARNING_MS = 10.0
+_SATURATION_WARNING = 0.01
 
 
 def redacted_config(config: Config) -> dict[str, Any]:
@@ -48,6 +49,9 @@ def _warnings(result: RunResult) -> list[str]:
         warnings.append(f"Scheduler lag p99 was {lag:.1f} ms: the generator may be the bottleneck.")
     if recorder.totals.dropped:
         warnings.append(f"{recorder.totals.dropped} requests were dropped because of overload.")
+    saturated = result.load.summary()["saturated_fraction"]
+    if saturated > _SATURATION_WARNING:
+        warnings.append(f"The queue was full for {saturated:.0%} of the test.")
     if recorder.totals.cancelled:
         warnings.append(f"{recorder.totals.cancelled} requests were cancelled at shutdown.")
     if not recorder.latency.count:
@@ -88,6 +92,7 @@ def build_report(config: Config, result: RunResult) -> dict[str, Any]:
             "scheduler_lag": recorder.scheduler_lag.summary(),
             "server_reported": recorder.server_timing.summary(),
         },
+        "load": result.load.summary(),
         "latency_histogram": recorder.latency.buckets(),
         "status_codes": {str(k): v for k, v in sorted(recorder.status_codes.items())},
         "error_kinds": dict(sorted(recorder.error_kinds.items())),

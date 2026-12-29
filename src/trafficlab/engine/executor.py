@@ -21,6 +21,7 @@ class Executor:
         max_in_flight: int,
         policy: OverloadPolicy,
         gate: RateGate | None = None,
+        on_load_change: Callable[[int, int], None] = lambda in_flight, queued: None,
     ) -> None:
         if not 1 <= concurrency <= max_in_flight:
             raise ValueError("require 1 <= concurrency <= max_in_flight")
@@ -30,6 +31,7 @@ class Executor:
         self._max_in_flight = max_in_flight
         self._policy = policy
         self._gate = gate
+        self._on_load_change = on_load_change
         self._gate_turn = asyncio.Lock()
         # Bounded by the admission check below; None tells a worker to exit.
         self._queue: asyncio.Queue[Job | None] = asyncio.Queue()
@@ -83,7 +85,7 @@ class Executor:
         finally:
             while not self._queue.empty():
                 if (job := self._queue.get_nowait()) is not None:
-                    self._waiting -= 1
+                    self._change_load(waiting=-1)
                     self._record(Outcome(job, Origin.CANCELLED))
 
     async def _produce(self, jobs: AsyncIterable[Job]) -> None:
@@ -103,13 +105,18 @@ class Executor:
             oldest = None
             if self._policy is OverloadPolicy.DROP_OLDEST and self._waiting:
                 oldest = self._queue.get_nowait()
-                self._waiting -= 1
+                self._change_load(waiting=-1)
             if oldest is None:  # drop_new, or nothing is waiting that could make room
                 self._record(Outcome(job, Origin.DROPPED))
                 return
             self._record(Outcome(oldest, Origin.DROPPED))
         self._queue.put_nowait(job)
-        self._waiting += 1
+        self._change_load(waiting=1)
+
+    def _change_load(self, *, busy: int = 0, waiting: int = 0) -> None:
+        self._busy += busy
+        self._waiting += waiting
+        self._on_load_change(self._busy, self._waiting)
 
     async def _next(self) -> Job | None:
         if self._gate is None:
@@ -125,15 +132,14 @@ class Executor:
 
     async def _work(self) -> None:
         while (job := await self._next()) is not None:
-            self._waiting -= 1
-            self._busy += 1
+            self._change_load(busy=1, waiting=-1)
             try:
                 self._record(await self._handler(job))
             except asyncio.CancelledError:
                 self._record(Outcome(job, Origin.CANCELLED))
                 raise
             finally:
-                self._busy -= 1
+                self._change_load(busy=-1)
                 self._has_space.set()
 
 

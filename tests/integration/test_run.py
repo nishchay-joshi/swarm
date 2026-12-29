@@ -23,6 +23,7 @@ def make_config(
     endpoints: list[dict[str, Any]],
     *,
     rate_limiter: dict[str, Any] | None = None,
+    overload: str = "drop_new",
     **test: Any,
 ) -> Config:
     settings = {"duration_s": 1, "rate_rps": 100, "concurrency": 5, **test}
@@ -33,6 +34,7 @@ def make_config(
                 "test": settings,
                 "workload": {"seed": 1, "endpoints": endpoints},
                 "rate_limiter": rate_limiter,
+                "queue": {"overload": overload},
             }
         )
     )
@@ -83,6 +85,36 @@ async def test_slow_backend_shows_queueing_drops_and_respects_concurrency(server
     # Latency counts from the intended send time, so it includes the wait in the queue.
     assert report["latency"]["response"]["max_ms"] > 900
     assert report["latency"]["service_time"]["max_ms"] < 900
+
+
+@pytest.mark.parametrize("policy", ["drop_new", "drop_oldest", "block"])
+async def test_each_overload_policy_at_twice_capacity(server: Server, policy: str) -> None:
+    # 5 workers at 50 ms each can finish 100/s; 200/s are offered.
+    config = make_config(
+        server.url,
+        [{"path": "/delay/50"}],
+        rate_rps=200,
+        concurrency=5,
+        max_in_flight=15,
+        duration_s=1.5,
+        overload=policy,
+    )
+
+    report = await execute(config)
+
+    summary, load, latency = report["summary"], report["load"], report["latency"]
+    assert load["queue_peak"] == load["queue_capacity"] == 10
+    assert load["in_flight_peak"] == 5
+    assert load["saturated_fraction"] > 0.4
+    assert any("full" in warning for warning in report["warnings"])
+    if policy == "block":
+        # Nothing is lost while the test runs; the excess shows up as scheduler lag.
+        assert summary["dropped"] == 0
+        assert latency["scheduler_lag"]["max_ms"] > 400
+    else:
+        assert summary["dropped"] > 80
+        # The bounded queue bounds the wait: 10 places at 100/s.
+        assert latency["queue_wait"]["p50_ms"] < 250
 
 
 async def test_token_bucket_limits_what_reaches_the_server(server: Server) -> None:

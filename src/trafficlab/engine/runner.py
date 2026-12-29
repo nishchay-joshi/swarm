@@ -15,7 +15,7 @@ from trafficlab.engine.executor import Executor
 from trafficlab.engine.handler import transport_handler
 from trafficlab.engine.scheduler import arrival_offsets, pace
 from trafficlab.limits import RateGate
-from trafficlab.metrics import Recorder
+from trafficlab.metrics import LoadGauge, Recorder
 from trafficlab.models import Job
 from trafficlab.transport.aiohttp_transport import AiohttpTransport
 from trafficlab.transport.base import Request, Transport
@@ -30,6 +30,7 @@ TransportFactory = Callable[[int], AbstractAsyncContextManager[Transport]]
 @dataclass(frozen=True, slots=True)
 class RunResult:
     recorder: Recorder
+    load: LoadGauge
     seed: int
     started_at: datetime
     window_s: float  # measured scheduling window, shorter than configured if interrupted
@@ -58,6 +59,8 @@ async def run_test(
     start = clock.now()
     measure_from = start + config.test.warmup_s
     recorder = Recorder(len(endpoints), measure_from)
+    max_in_flight = config.test.effective_max_in_flight
+    load = LoadGauge(max_in_flight, max_in_flight - config.test.concurrency, measure_from)
     stopped_at: float | None = None
 
     async def jobs() -> AsyncIterator[Job]:
@@ -65,11 +68,13 @@ async def run_test(
             yield Job(selector.pick(), intended, clock.now())
         # The last arrival precedes the end of the window; finish the window.
         await clock.sleep_until(measure_from + config.test.duration_s)
+        load.close(clock.now())
 
     async def note_stop() -> None:
         nonlocal stopped_at
         await stop.wait()
         stopped_at = clock.now()
+        load.close(stopped_at)
 
     _log.info("run_started seed=%d endpoints=%d", seed, len(endpoints))
     async with transport_factory(config.test.concurrency) as transport:
@@ -77,9 +82,10 @@ async def run_test(
             transport_handler(transport, requests, [e.expected_status for e in endpoints], clock),
             recorder.record,
             concurrency=config.test.concurrency,
-            max_in_flight=config.test.effective_max_in_flight,
+            max_in_flight=max_in_flight,
             policy=config.queue.overload,
             gate=RateGate(config.rate_limiter.build(), clock) if config.rate_limiter else None,
+            on_load_change=lambda in_flight, queued: load.update(clock.now(), in_flight, queued),
         )
 
         async def tick() -> None:
@@ -106,4 +112,4 @@ async def run_test(
     if stopped_at is not None:
         window = min(window, max(0.0, stopped_at - measure_from))
     _log.info("run_finished offered=%d interrupted=%s", recorder.totals.offered, stop.is_set())
-    return RunResult(recorder, seed, started_at, window, stop.is_set())
+    return RunResult(recorder, load, seed, started_at, window, stop.is_set())

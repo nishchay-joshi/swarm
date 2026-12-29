@@ -35,7 +35,7 @@ commit as every feature. For the reasoning behind the design, see
 | F12 Custom schedules | Done |
 | F13 Token bucket | Done |
 | F14 Leaky bucket | Done |
-| F15 Queue metrics | Planned |
+| F15 Queue metrics | Done |
 | F16 Failure injection | Planned |
 | F17 Virtual users | Planned |
 | F18 Live dashboard | Planned |
@@ -84,6 +84,7 @@ workload.yaml
        engine/handler.py    send one request and describe the outcome
        transport/           the HTTP client
        metrics/recorder.py  histograms, counters, timeline
+       metrics/load.py      how full the queue and workers are
   -> reporting/             JSON report and terminal summary
 ```
 
@@ -270,6 +271,21 @@ Timeouts are included in `response`. Fast connection failures are not, because t
 backend look quicker than it is. `low_sample_percentiles` lists percentiles with fewer than 10
 samples above them; don't rely on those.
 
+### Load
+
+`load` shows how full the client was, averaged over time across the measured window. Warmup and the
+final drain are left out.
+
+| Field | Meaning |
+|---|---|
+| `in_flight_mean`, `in_flight_peak` | Requests on the wire |
+| `queue_mean`, `queue_peak`, `queue_capacity` | Requests waiting, and the most that can wait |
+| `saturated_s`, `saturated_fraction` | Time spent at `max_in_flight`, when the overload policy acts |
+
+How overload looks under each policy: `drop_new` and `drop_oldest` show drops with bounded latency.
+`block` shows no drops, but growing `scheduler_lag` and `response` latency. Requests it had not yet
+released when the time ran out are not counted as offered.
+
 ### Other sections
 
 `timeline` has one row per second, `latency_histogram` has counts per latency band, `endpoints`
@@ -399,3 +415,11 @@ never be made up for, and only 597 of 1,000 requests per second got through. The
 clock for the last stretch before each release (about 2 ms on Linux, one timer tick on Windows),
 which gave 978 of 1,000 at the cost of extra CPU time. The token bucket doesn't need this.
 Tests: `tests/unit/test_limits.py`.
+
+### F15 Queue metrics
+
+`metrics/load.py` integrates requests in flight and queued over time. The executor reports each
+change to it, so short queues that the once-a-second timeline would miss still count. The report has
+a new `load` section and warns when the queue was full for more than 1% of the test. Every overload
+policy is tested against a real server at twice its capacity.
+Tests: `tests/unit/test_load.py`, `tests/integration/test_run.py`.

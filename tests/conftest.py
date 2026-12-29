@@ -45,6 +45,8 @@ async def server() -> AsyncIterator[Server]:
         state.connections.add(request.transport)
         if request.path == "/slow":
             await asyncio.sleep(0.5)
+        if request.path.startswith("/delay/"):
+            await asyncio.sleep(int(request.path.removeprefix("/delay/")) / 1000)
         if request.path == "/drop-reused" and len(state.seen) > 1:
             request.transport.close()
         if request.path == "/redirect":
