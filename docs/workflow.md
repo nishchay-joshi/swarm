@@ -31,7 +31,7 @@ commit as every feature. For the reasoning behind the design, see
 | F8 `run` command and JSON report | Done |
 | F9 Generator benchmarks | Done on Linux, Windows not measured |
 | F10 Ramp-up and ramp-down | Done |
-| F11 Spike and bursty | Planned |
+| F11 Spike and bursty | Spike done |
 | F12 Custom schedules | Planned |
 | F13 Token bucket | Planned |
 | F14 Leaky bucket | Planned |
@@ -172,6 +172,7 @@ Each endpoint has `path` (required), `method` (`GET`), `weight` (1), `headers`, 
 | `constant` | `rate_rps` throughout | none |
 | `ramp_up` | Rises to `rate_rps`, then holds it | `from_rps` (0), `ramp_s` (whole duration) |
 | `ramp_down` | Holds `rate_rps`, then falls at the end | `to_rps` (0), `ramp_s` (whole duration) |
+| `spike` | `rate_rps`, with one sudden jump | `peak_rps`, `start_s`, `length_s` (all required) |
 
 ```yaml
 test: {duration_s: 60, rate_rps: 200}
@@ -326,3 +327,10 @@ Traffic patterns became classes in `workloads/profiles.py`, each with its own se
 `segments` method. Ramps are the first patterns whose peak differs from their start, so the safety
 limit and the confirmation now use the pattern's peak rate. Settings that don't fit the rate or
 duration are rejected when the file is loaded. Tests: `tests/unit/test_profiles.py`.
+
+### F11 Spike and bursty
+
+**Spike**: a baseline of `rate_rps` with one jump to `peak_rps`. The change is instant, because a
+gradual one is what the ramps are for. A spike that doesn't fit inside the duration is rejected
+rather than cut short, so shortening a run with `--duration` can't silently remove it.
+Tests: `tests/unit/test_profiles.py`.

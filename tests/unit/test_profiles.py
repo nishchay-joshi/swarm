@@ -41,6 +41,7 @@ PROFILES: list[dict[str, Any]] = [
     {"type": "ramp_up", "from_rps": 20, "ramp_s": 5},
     {"type": "ramp_down"},
     {"type": "ramp_down", "to_rps": 20, "ramp_s": 5},
+    {"type": "spike", "peak_rps": 500, "start_s": 4.5, "length_s": 3},
 ]
 
 
@@ -72,6 +73,14 @@ def test_ramp_down_holds_then_falls() -> None:
     ]
 
 
+@pytest.mark.parametrize("start", [0, 17])
+def test_a_spike_at_either_edge_leaves_no_empty_segment(start: float) -> None:
+    config = load({"type": "spike", "peak_rps": 500, "start_s": start, "length_s": 3})
+
+    assert len(config.segments()) == 2
+    assert config.peak_rps() == 500
+
+
 @pytest.mark.parametrize(
     ("profile", "message"),
     [
@@ -80,6 +89,10 @@ def test_ramp_down_holds_then_falls() -> None:
         ({"type": "ramp_down", "to_rps": 200}, "to_rps"),
         ({"type": "ramp_up", "ramp_s": 21}, "ramp_s"),
         ({"type": "ramp_up", "to_rps": 1}, "to_rps"),
+        ({"type": "spike", "start_s": 1, "length_s": 1}, "peak_rps"),
+        ({"type": "spike", "peak_rps": 50, "start_s": 1, "length_s": 1}, "peak_rps"),
+        ({"type": "spike", "peak_rps": 500, "start_s": 15, "length_s": 6}, "within"),
+        ({"type": "spike", "peak_rps": 5000, "start_s": 1, "length_s": 1}, "max_rate_rps"),
     ],
 )
 def test_settings_that_do_not_fit_are_rejected(profile: dict[str, Any], message: str) -> None:

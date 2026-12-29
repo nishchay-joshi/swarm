@@ -52,6 +52,28 @@ class RampDownProfile(StrictModel):
         return [Segment(hold_s, rate_rps, rate_rps), ramp] if hold_s else [ramp]
 
 
+class SpikeProfile(StrictModel):
+    """The configured rate, with one sudden jump to ``peak_rps``."""
+
+    type: Literal["spike"]
+    peak_rps: PositiveFloat
+    start_s: NonNegativeFloat
+    length_s: PositiveFloat
+
+    def segments(self, rate_rps: float, duration_s: float) -> list[Segment]:
+        if self.peak_rps <= rate_rps:
+            raise ValueError("spike needs peak_rps above test.rate_rps")
+        after_s = duration_s - self.start_s - self.length_s
+        if after_s < 0:
+            raise ValueError("spike must end (start_s + length_s) within test.duration_s")
+        pieces = [
+            Segment(self.start_s, rate_rps, rate_rps),
+            Segment(self.length_s, self.peak_rps, self.peak_rps),
+            Segment(after_s, rate_rps, rate_rps),
+        ]
+        return [piece for piece in pieces if piece.duration_s > 0]
+
+
 def _ramp_length(ramp_s: float | None, duration_s: float) -> float:
     if ramp_s is None:
         return duration_s
@@ -61,6 +83,6 @@ def _ramp_length(ramp_s: float | None, duration_s: float) -> float:
 
 
 Profile = Annotated[
-    ConstantProfile | RampUpProfile | RampDownProfile,
+    ConstantProfile | RampUpProfile | RampDownProfile | SpikeProfile,
     Field(discriminator="type"),
 ]
