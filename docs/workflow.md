@@ -32,7 +32,7 @@ commit as every feature. For the reasoning behind the design, see
 | F9 Generator benchmarks | Done on Linux, Windows not measured |
 | F10 Ramp-up and ramp-down | Done |
 | F11 Spike and bursty | Done |
-| F12 Custom schedules | Planned |
+| F12 Custom schedules | Done |
 | F13 Token bucket | Planned |
 | F14 Leaky bucket | Planned |
 | F15 Queue metrics | Planned |
@@ -174,12 +174,28 @@ Each endpoint has `path` (required), `method` (`GET`), `weight` (1), `headers`, 
 | `ramp_down` | Holds `rate_rps`, then falls at the end | `to_rps` (0), `ramp_s` (whole duration) |
 | `spike` | `rate_rps`, with one sudden jump | `peak_rps`, `start_s`, `length_s` (all required) |
 | `bursty` | Alternates `rate_rps` for `low_s` and `high_rps` for `high_s` | `high_rps`, `high_s`, `low_s` (all required) |
+| `custom` | Straight lines between your own points | `points`: list of `at_s` and `multiplier` |
 
 ```yaml
 test: {duration_s: 60, rate_rps: 200}
 workload:
   profile: {type: ramp_up, from_rps: 10, ramp_s: 45}   # 10 to 200 in 45 s, then 15 s at 200
 ```
+
+```yaml
+test: {duration_s: 90, rate_rps: 100}
+workload:
+  profile:
+    type: custom
+    points:
+      - {at_s: 0, multiplier: 0.2}    # start at 20/s
+      - {at_s: 30, multiplier: 1}     # climb to 100/s
+      - {at_s: 60, multiplier: 1}
+      - {at_s: 60, multiplier: 3}     # same time twice: jump to 300/s and hold it
+```
+
+A custom schedule multiplies `rate_rps`, so `--rate` scales the whole shape. Set `rate_rps: 1` to
+write multipliers as plain requests per second.
 
 Every pattern works with both kinds of `arrivals`. Warmup runs at the pattern's *starting* rate, so
 a ramp from 0 has a silent warmup.
@@ -339,3 +355,9 @@ Tests: `tests/unit/test_profiles.py`.
 **Bursty**: repeats a quiet period at `rate_rps` and a burst at `high_rps`, starting quiet and cut off
 at the end of the run. Combine it with `arrivals: poisson` for traffic that is irregular at both
 scales.
+
+### F12 Custom schedules
+
+A schedule made of points joined by straight lines. Points are multipliers of `rate_rps` rather than
+absolute rates, so `--rate` still does something sensible and there is never a second, conflicting
+rate in the file. Tests: `tests/unit/test_profiles.py`.

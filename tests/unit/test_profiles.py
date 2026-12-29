@@ -45,7 +45,20 @@ PROFILES: list[dict[str, Any]] = [
     {"type": "ramp_down", "to_rps": 20, "ramp_s": 5},
     {"type": "spike", "peak_rps": 500, "start_s": 4.5, "length_s": 3},
     {"type": "bursty", "high_rps": 400, "high_s": 1.5, "low_s": 2.25},
+    {
+        "type": "custom",
+        "points": [
+            {"at_s": 0, "multiplier": 0},
+            {"at_s": 5, "multiplier": 2},
+            {"at_s": 5, "multiplier": 0.5},
+            {"at_s": 12.5, "multiplier": 1},
+        ],
+    },
 ]
+
+
+def custom(*points: tuple[float, float]) -> dict[str, Any]:
+    return {"type": "custom", "points": [{"at_s": t, "multiplier": m} for t, m in points]}
 
 
 @pytest.mark.parametrize("profile", PROFILES, ids=str)
@@ -97,6 +110,17 @@ def test_bursty_always_fills_the_duration(high: float, low: float, duration: flo
     assert all(s.duration_s > 0 for s in segments)
 
 
+def test_custom_schedule_interpolates_jumps_and_holds_the_last_level() -> None:
+    assert load(custom((0, 0), (5, 2), (5, 0.5))).segments() == [
+        Segment(5, 0, 200),
+        Segment(15, 50, 50),
+    ]
+
+
+def test_rate_override_scales_a_custom_schedule() -> None:
+    assert load(custom((0, 1), (10, 3)), rate=50).peak_rps() == 150
+
+
 @pytest.mark.parametrize("start", [0, 17])
 def test_a_spike_at_either_edge_leaves_no_empty_segment(start: float) -> None:
     config = load({"type": "spike", "peak_rps": 500, "start_s": start, "length_s": 3})
@@ -119,6 +143,12 @@ def test_a_spike_at_either_edge_leaves_no_empty_segment(start: float) -> None:
         ({"type": "bursty", "high_rps": 50, "high_s": 1, "low_s": 1}, "high_rps"),
         ({"type": "bursty", "high_rps": 400, "high_s": 1, "low_s": 20}, "low_s"),
         ({"type": "bursty", "high_rps": 400, "high_s": 0.01, "low_s": 1}, "high_s"),
+        (custom(), "points"),
+        (custom((1, 1)), "at_s: 0"),
+        (custom((0, 1), (5, 1), (4, 1)), "in order"),
+        (custom((0, 0), (5, 0)), "multiplier"),
+        (custom((0, 1), (21, 1)), "within"),
+        (custom((0, 1), (5, 20)), "max_rate_rps"),
         ({"type": "spike", "peak_rps": 5000, "start_s": 1, "length_s": 1}, "max_rate_rps"),
     ],
 )

@@ -8,7 +8,7 @@ settings do not fit the given rate or duration.
 import itertools
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from trafficlab.models.strict import NonNegativeFloat, PositiveFloat, StrictModel
 from trafficlab.workloads.segment import Segment
@@ -102,6 +102,44 @@ class BurstyProfile(StrictModel):
         ]
 
 
+class SchedulePoint(StrictModel):
+    at_s: NonNegativeFloat
+    multiplier: NonNegativeFloat
+
+
+class CustomProfile(StrictModel):
+    """Straight lines between points; each multiplier scales the configured rate.
+
+    The first point must be at 0 and the last level is held to the end. Two points at the
+    same time make an instant jump.
+    """
+
+    type: Literal["custom"]
+    points: list[SchedulePoint] = Field(min_length=1)
+
+    @field_validator("points")
+    @classmethod
+    def _check_order(cls, points: list[SchedulePoint]) -> list[SchedulePoint]:
+        if points[0].at_s != 0:
+            raise ValueError("the first point must have at_s: 0")
+        if any(b.at_s < a.at_s for a, b in itertools.pairwise(points)):
+            raise ValueError("points must be in order of at_s")
+        if all(point.multiplier == 0 for point in points):
+            raise ValueError("at least one multiplier must be above 0")
+        return points
+
+    def segments(self, rate_rps: float, duration_s: float) -> list[Segment]:
+        last = self.points[-1]
+        if last.at_s > duration_s:
+            raise ValueError("custom points must lie within test.duration_s")
+        end = SchedulePoint(at_s=duration_s, multiplier=last.multiplier)
+        return [
+            Segment(b.at_s - a.at_s, a.multiplier * rate_rps, b.multiplier * rate_rps)
+            for a, b in itertools.pairwise([*self.points, end])
+            if b.at_s > a.at_s
+        ]
+
+
 def _ramp_length(ramp_s: float | None, duration_s: float) -> float:
     if ramp_s is None:
         return duration_s
@@ -111,6 +149,11 @@ def _ramp_length(ramp_s: float | None, duration_s: float) -> float:
 
 
 Profile = Annotated[
-    ConstantProfile | RampUpProfile | RampDownProfile | SpikeProfile | BurstyProfile,
+    ConstantProfile
+    | RampUpProfile
+    | RampDownProfile
+    | SpikeProfile
+    | BurstyProfile
+    | CustomProfile,
     Field(discriminator="type"),
 ]
