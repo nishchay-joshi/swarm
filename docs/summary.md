@@ -41,6 +41,11 @@ One process kept up with 5,000 requests per second against a local server on Lin
 managed about 3,000 reliably and 5,000 at times. Above that Swarm becomes the bottleneck, and its report
 says so.
 
+## Tried on real APIs
+
+It has load tested local copies of four real APIs, written in Python, Node.js and Go. They handled from
+about 125 to 1,400 requests per second, and Swarm's counts matched what the servers had stored.
+
 ## Where to go next
 
 | Document | For |
@@ -48,3 +53,4 @@ says so.
 | [workflow.md](workflow.md) | Everything: usage, settings, reading results, code tour, feature log |
 | [architecture.md](architecture.md) | Why it is designed this way, and the roadmap |
 | [benchmarks.md](benchmarks.md) | How fast Swarm itself is |
+| [case-studies.md](case-studies.md) | Load tests of four real APIs |

@@ -3,7 +3,7 @@
 A backend traffic simulator and load testing engine. It aims to answer one question:
 what happens to your backend when real-world traffic hits it?
 
-**Status:** every planned feature is built and tested, and it has been tried on [a real API](#tested-on-a-real-api).
+**Status:** every planned feature is built and tested, and it has been tried on [four real APIs](#tested-on-real-apis).
 [docs/summary.md](docs/summary.md) is a one-page overview and [docs/workflow.md](docs/workflow.md) the full
 documentation. The design and its reasons are in [docs/architecture.md](docs/architecture.md).
 
@@ -48,24 +48,20 @@ swarm report results.json --html report.html --csv timeline.csv
 - `safety.max_rate_rps` (1000) and `safety.max_duration_s` (3600) are hard limits.
 - Ctrl+C stops scheduling and waits for requests in flight; press it again to cancel them.
 
-## Tested on a real API
+## Tested on real APIs
 
-I load tested [FinTrack-API](https://github.com/nishchay-joshi/FinTrack-API), my personal finance backend
-built with FastAPI and PostgreSQL. The traffic was a mix of six read endpoints (dashboard, transactions,
-wallets, analytics, categories and profile) with Poisson arrivals, for 10 seconds at each rate.
+I load tested local copies of four real APIs with a mix of read requests:
 
-| Offered req/s | Completed req/s | p50 ms | p95 ms | p99 ms |
-|---|---|---|---|---|
-| 24 | 24 | 13 | 39 | 88 |
-| 52 | 52 | 13 | 51 | 85 |
-| 100 | 100 | 13 | 62 | 133 |
-| 155 | 153 | 51 | 282 | 422 |
-| 206 | 168 | 1,356 | 2,871 | 3,916 |
+| API | Built with | Comfortable up to | Most completed |
+|---|---|---|---|
+| [FinTrack-API](https://github.com/nishchay-joshi/FinTrack-API) (mine) | Python, FastAPI, PostgreSQL | 100/s | about 170/s |
+| [microblog-api](https://github.com/miguelgrinberg/microblog-api) | Python, Flask, SQLite | 80/s | about 125/s |
+| [json-server](https://github.com/typicode/json-server) | Node.js, JSON file | 250/s | about 600/s |
+| [PocketBase](https://github.com/pocketbase/pocketbase) | Go, SQLite | 1,000/s | about 1,400/s |
 
-It was comfortable up to 100 req/s and levelled off at about 150 to 170, where its single Python process
-had filled one CPU core. Swarm's own scheduler lag stayed at 4 ms or less at p99, so the limit was the
-API's. The API ran locally with one worker on a 4-vCPU Linux VM, with 20 users of 500 transactions each;
-other hardware will give other numbers.
+This is not a ranking: the APIs do different work and ran on small machines that they shared with Swarm.
+When I compared the writes Swarm counted with what three of the APIs had stored, they matched exactly.
+[docs/case-studies.md](docs/case-studies.md) has the full results, conditions and spike tests.
 
 ## Performance
 

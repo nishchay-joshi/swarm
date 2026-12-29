@@ -3,7 +3,8 @@
 This is the documentation for the whole project: what Swarm does, how a run flows through
 the code, how to configure and extend it, and what each feature added. It is updated in the same
 commit as every feature. For the reasoning behind the design, see
-[architecture.md](architecture.md). For performance figures, see [benchmarks.md](benchmarks.md).
+[architecture.md](architecture.md). For performance figures, see [benchmarks.md](benchmarks.md), and for tests of
+real APIs, [case-studies.md](case-studies.md).
 
 **Contents**
 
@@ -162,7 +163,7 @@ Step by step:
 | `tests/unit/`, `tests/integration/` | Tests; integration tests start a real local server |
 | `src/swarm/benchmark/` | The `benchmark` command: scenarios, harness and local server |
 | `benchmarks/` | Benchmarks of single operations, and the soak test |
-| `docs/` | This file, the architecture and benchmark results |
+| `docs/` | This file, a summary, the architecture, benchmark results and case studies |
 
 ## 5. Configuration reference
 
@@ -623,3 +624,9 @@ requests. It has read-only access to the repository.
 
 Found while testing real APIs: endpoints that differ only in their query or body looked the same in
 reports. An endpoint can now have a `name`. Tests: `tests/unit/test_reports.py`.
+
+### Case studies
+
+Swarm was run against local copies of FinTrack-API, microblog-api, json-server and PocketBase: stepped
+read loads, logins, writes, spikes, large responses and HTTPS. Results and conditions are in
+[case-studies.md](case-studies.md).
