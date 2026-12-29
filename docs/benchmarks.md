@@ -121,8 +121,8 @@ layer, 5 s per sample. The numbers led to several fixes, so there are two runs.
 - **Typical lag improved.** At 500 rps the median fell from 4.6 to 0.9 ms, and at 3,000 rps p99 fell from
   13 to 1.8 ms.
 - **It was not reliable.** Several rates had p99 lag of 15 to 125 ms, and samples of the same scenario
-  differed widely (583 to 4,907 rps in the last row). The timer test failed too: Windows was ignoring the
-  request for fine timers in that process. Swarm now opts out of that; the effect is not measured yet.
+  differed widely (583 to 4,907 rps in the last row). The timer test failed too: Windows appears to have
+  ignored the request for fine timers in that process. Swarm now opts out of that; the effect is not measured yet.
 - **Throughput did not improve**, and 5,000 rps was met in only some of the samples. With this much
   variation, the run says little about the faster histogram.
 
