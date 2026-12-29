@@ -78,6 +78,7 @@ class TestConfig(StrictModel):
 
 class EndpointConfig(StrictModel):
     path: str
+    name: str | None = Field(default=None, min_length=1, max_length=80)  # for reports
     method: HttpMethod = HttpMethod.GET
     weight: PositiveFloat = 1.0
     headers: dict[str, str] = Field(default_factory=dict)
@@ -88,6 +89,10 @@ class EndpointConfig(StrictModel):
         default=None, min_length=1
     )
     timeout_s: PositiveFloat | None = None
+
+    @property
+    def label(self) -> str:
+        return self.name or f"{self.method.value} {self.path}"
 
     @field_validator("path")
     @classmethod

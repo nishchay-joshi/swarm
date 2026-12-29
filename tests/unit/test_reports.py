@@ -50,7 +50,9 @@ test: {duration_s: 2.2, rate_rps: 200}
 failure_injection: {http_error_probability: 0.1}
 workload:
   seed: 1
-  endpoints: [{path: /ok, weight: 9}, {path: "/<script>alert(1)</script>/500"}]
+  endpoints:
+    - {path: /ok, weight: 9, name: Home & <b>feed</b>}
+    - {path: "/<script>alert(1)</script>/500"}
 """
     )
     result = asyncio.run(
@@ -107,6 +109,23 @@ def test_html_report_is_self_contained_escaped_and_complete(saved: Path, tmp_pat
     assert html.count("<svg") == 5
     assert "HTTP 500" in html
     assert "connect" in html
+
+
+def test_endpoints_with_the_same_path_can_be_told_apart(saved: Path) -> None:
+    report = load_report(saved)
+    named, unnamed = report["endpoints"]
+
+    assert named["name"] == "Home & <b>feed</b>"
+    assert unnamed["name"] == f"GET {unnamed['path']}"
+    assert "Home &amp; &lt;b&gt;feed&lt;/b&gt;" in render_html(report)
+
+
+def test_reports_from_before_names_still_render(saved: Path) -> None:
+    report = load_report(saved)
+    for endpoint in report["endpoints"]:
+        del endpoint["name"]
+
+    assert "GET /ok" in render_html(report)
 
 
 def test_html_report_copes_with_a_run_without_samples(saved: Path) -> None:

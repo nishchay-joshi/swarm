@@ -144,7 +144,7 @@ def _tables(report: dict[str, Any]) -> str:
         )
     endpoints = [
         [
-            f"{e['method']} {e['path']}",
+            e.get("name") or f"{e['method']} {e['path']}",  # older reports have no name
             f"{e['offered']:,}",
             f"{e['failed']:,}",
             f"{e['error_rate']:.2%}",

@@ -114,6 +114,7 @@ def build_report(config: Config, result: RunResult) -> dict[str, Any]:
         "error_kinds": dict(sorted(recorder.error_kinds.items())),
         "endpoints": [
             {
+                "name": endpoint.label,
                 "method": endpoint.method.value,
                 "path": endpoint.path,
                 **_counts(counts),

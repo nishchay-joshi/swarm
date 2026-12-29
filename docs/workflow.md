@@ -197,7 +197,8 @@ Unknown keys, duplicate keys and invalid values are rejected with the name of th
 | `seed` | random | Repeats the same schedule; the seed used is always in the report |
 | `endpoints` | required | One or more, see below |
 
-Each endpoint has `path` (required), `method` (`GET`), `weight` (1), `headers`, `query`, `body`
+Each endpoint has `path` (required), `name` (shown in reports; default the method and path, so set it when
+two endpoints share a path), `method` (`GET`), `weight` (1), `headers`, `query`, `body`
 (sent as JSON), `timeout_s`, `expected_status` (a list; default any 2xx or 3xx) and
 `secret_fields`.
 
@@ -617,3 +618,8 @@ no growth in tasks. It is not part of `pytest` because of its length.
 
 `.github/workflows/ci.yml` runs Ruff, mypy and pytest on Linux and Windows after every push and on pull
 requests. It has read-only access to the repository.
+
+### Endpoint names
+
+Found while testing real APIs: endpoints that differ only in their query or body looked the same in
+reports. An endpoint can now have a `name`. Tests: `tests/unit/test_reports.py`.
