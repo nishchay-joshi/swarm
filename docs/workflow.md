@@ -30,7 +30,7 @@ commit as every feature. For the reasoning behind the design, see
 | F7 Statistics | Done |
 | F8 `run` command and JSON report | Done |
 | F9 Generator benchmarks | Done on Linux, Windows not measured |
-| F10 Ramp-up and ramp-down | Planned |
+| F10 Ramp-up and ramp-down | Done |
 | F11 Spike and bursty | Planned |
 | F12 Custom schedules | Planned |
 | F13 Token bucket | Planned |
@@ -165,6 +165,23 @@ Each endpoint has `path` (required), `method` (`GET`), `weight` (1), `headers`, 
 (sent as JSON), `timeout_s`, `expected_status` (a list; default any 2xx or 3xx) and
 `secret_fields`.
 
+#### Traffic patterns (`profile`)
+
+| `type` | Shape | Fields |
+|---|---|---|
+| `constant` | `rate_rps` throughout | none |
+| `ramp_up` | Rises to `rate_rps`, then holds it | `from_rps` (0), `ramp_s` (whole duration) |
+| `ramp_down` | Holds `rate_rps`, then falls at the end | `to_rps` (0), `ramp_s` (whole duration) |
+
+```yaml
+test: {duration_s: 60, rate_rps: 200}
+workload:
+  profile: {type: ramp_up, from_rps: 10, ramp_s: 45}   # 10 to 200 in 45 s, then 15 s at 200
+```
+
+Every pattern works with both kinds of `arrivals`. Warmup runs at the pattern's *starting* rate, so
+a ramp from 0 has a silent warmup.
+
 ### `queue`
 
 `overload` decides what happens when `max_in_flight` is reached:
@@ -177,7 +194,8 @@ Each endpoint has `path` (required), `method` (`GET`), `weight` (1), `headers`, 
 
 ### `safety`
 
-`max_rate_rps` (1000) and `max_duration_s` (3600, warmup included). A run above them is rejected.
+`max_rate_rps` (1000) and `max_duration_s` (3600, warmup included). A run whose peak rate or
+length is above them is rejected.
 
 ### Secrets
 
@@ -239,6 +257,10 @@ commit. For every bug: write a test that fails, fix the bug, keep the test.
 
 ## 8. Extending it
 
+- **A new traffic pattern**: add a class to `workloads/profiles.py` with a unique `type` and a
+  `segments` method that returns linear pieces adding up to the duration, then add it to `Profile`.
+  Nothing in `engine/` changes. Add it to `PROFILES` in `tests/unit/test_profiles.py` to get the
+  shared checks.
 - **A different HTTP client**: implement `Transport.send` from `transport/base.py`, raise
   `TransportError` for failures, and pass it to `run_test` as `transport_factory`.
 
@@ -258,7 +280,7 @@ Tests: `tests/unit/test_config.py`.
 
 ### F3 Scheduler
 
-`workloads/profiles.py` describes the rate as linear segments. `engine/scheduler.py` turns them into
+`workloads/segment.py` describes the rate as linear segments. `engine/scheduler.py` turns them into
 send times and paces them. `engine/clock.py` lets tests replace real time.
 Tests: `tests/unit/test_scheduler.py`.
 
@@ -297,3 +319,10 @@ Tests: `tests/integration/test_run.py`.
 `benchmarks/` measures the generator itself. Results are in [benchmarks.md](benchmarks.md). Bug found
 and fixed: the scheduler released too few overdue requests per event-loop turn and fell seconds behind
 under overload.
+
+### F10 Ramp-up and ramp-down
+
+Traffic patterns became classes in `workloads/profiles.py`, each with its own settings and a
+`segments` method. Ramps are the first patterns whose peak differs from their start, so the safety
+limit and the confirmation now use the pattern's peak rate. Settings that don't fit the rate or
+duration are rejected when the file is loaded. Tests: `tests/unit/test_profiles.py`.

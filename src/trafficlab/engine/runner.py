@@ -18,7 +18,6 @@ from trafficlab.metrics import Recorder
 from trafficlab.models import Job
 from trafficlab.transport.aiohttp_transport import AiohttpTransport
 from trafficlab.transport.base import Request, Transport
-from trafficlab.workloads import build_segments
 from trafficlab.workloads.selector import WeightedSelector
 
 _TICK_S = 1.0
@@ -52,7 +51,7 @@ async def run_test(
     endpoints = config.workload.endpoints
     selector = WeightedSelector([e.weight for e in endpoints], random.Random(f"{seed}:endpoints"))
     offsets = arrival_offsets(
-        build_segments(config), config.workload.arrivals, random.Random(f"{seed}:arrivals")
+        config.segments(), config.workload.arrivals, random.Random(f"{seed}:arrivals")
     )
     started_at = datetime.now(UTC)
     start = clock.now()

@@ -1,18 +1,15 @@
 """Pydantic models for the workload file. Used for configuration only, never per request."""
 
 from enum import StrEnum
-from typing import Annotated, Literal, Self
+from typing import Annotated, Self
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
+from pydantic import Field, JsonValue, field_validator, model_validator
 
-PositiveFloat = Annotated[float, Field(gt=0, allow_inf_nan=False)]
-NonNegativeFloat = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+from trafficlab.models.strict import NonNegativeFloat, PositiveFloat, StrictModel
+from trafficlab.workloads import ConstantProfile, Profile, Segment
+
 QueryValue = str | int | float | bool
-
-
-class _Model(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
 
 class HttpMethod(StrEnum):
@@ -34,7 +31,7 @@ class ArrivalProcess(StrEnum):
     POISSON = "poisson"
 
 
-class TargetConfig(_Model):
+class TargetConfig(StrictModel):
     base_url: str
     headers: dict[str, str] = Field(default_factory=dict)
 
@@ -52,7 +49,7 @@ class TargetConfig(_Model):
         return value.rstrip("/")
 
 
-class TestConfig(_Model):
+class TestConfig(StrictModel):
     duration_s: PositiveFloat = 30.0
     warmup_s: NonNegativeFloat = 0.0
     rate_rps: PositiveFloat = 10.0
@@ -71,11 +68,7 @@ class TestConfig(_Model):
         return self.max_in_flight if self.max_in_flight is not None else 2 * self.concurrency
 
 
-class ConstantProfile(_Model):
-    type: Literal["constant"] = "constant"
-
-
-class EndpointConfig(_Model):
+class EndpointConfig(StrictModel):
     path: str
     method: HttpMethod = HttpMethod.GET
     weight: PositiveFloat = 1.0
@@ -98,25 +91,25 @@ class EndpointConfig(_Model):
         return value
 
 
-class WorkloadConfig(_Model):
-    profile: ConstantProfile = Field(default_factory=ConstantProfile)
+class WorkloadConfig(StrictModel):
+    profile: Profile = Field(default_factory=ConstantProfile)
     arrivals: ArrivalProcess = ArrivalProcess.UNIFORM
     seed: int | None = Field(default=None, ge=0)
     endpoints: list[EndpointConfig] = Field(min_length=1)
 
 
-class QueueConfig(_Model):
+class QueueConfig(StrictModel):
     overload: OverloadPolicy = OverloadPolicy.DROP_NEW
 
 
-class SafetyConfig(_Model):
+class SafetyConfig(StrictModel):
     """Hard ceilings. A run that exceeds them is rejected, not clamped."""
 
     max_rate_rps: PositiveFloat = 1_000.0
     max_duration_s: PositiveFloat = 3_600.0
 
 
-class Config(_Model):
+class Config(StrictModel):
     target: TargetConfig
     test: TestConfig = Field(default_factory=TestConfig)
     workload: WorkloadConfig
@@ -125,8 +118,19 @@ class Config(_Model):
 
     @model_validator(mode="after")
     def _check_safety(self) -> Self:
-        if self.test.rate_rps > self.safety.max_rate_rps:
-            raise ValueError("test.rate_rps exceeds safety.max_rate_rps")
         if self.test.duration_s + self.test.warmup_s > self.safety.max_duration_s:
             raise ValueError("test.duration_s plus warmup_s exceeds safety.max_duration_s")
+        if self.peak_rps() > self.safety.max_rate_rps:
+            raise ValueError("the peak rate exceeds safety.max_rate_rps")
         return self
+
+    def segments(self) -> list[Segment]:
+        """Warmup, at the profile's starting rate, followed by the measured profile."""
+        measured = self.workload.profile.segments(self.test.rate_rps, self.test.duration_s)
+        if self.test.warmup_s == 0:
+            return measured
+        first = measured[0].start_rps
+        return [Segment(self.test.warmup_s, first, first), *measured]
+
+    def peak_rps(self) -> float:
+        return max(max(s.start_rps, s.end_rps) for s in self.segments())

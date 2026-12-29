@@ -10,7 +10,7 @@ from tests.conftest import VirtualClock
 from trafficlab.config import parse_config
 from trafficlab.config.models import ArrivalProcess
 from trafficlab.engine.scheduler import arrival_offsets, pace
-from trafficlab.workloads import Segment, build_segments
+from trafficlab.workloads import Segment
 
 UNIFORM, POISSON = ArrivalProcess.UNIFORM, ArrivalProcess.POISSON
 
@@ -86,7 +86,7 @@ def test_warmup_is_prepended() -> None:
         "test: {duration_s: 10, warmup_s: 2, rate_rps: 5}"
     )
 
-    assert build_segments(config) == [Segment(2, 5, 5), Segment(10, 5, 5)]
+    assert config.segments() == [Segment(2, 5, 5), Segment(10, 5, 5)]
 
 
 async def test_pace_releases_every_arrival_even_when_late() -> None:

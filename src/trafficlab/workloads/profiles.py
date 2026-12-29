@@ -1,39 +1,66 @@
-"""Rate profiles compile to piecewise-linear segments; the scheduler only sees segments."""
+"""Traffic patterns. Each one validates its own settings and compiles to segments.
 
-import math
-from dataclasses import dataclass
+To add a pattern, write a class with a unique ``type`` and a ``segments`` method, and add
+it to ``Profile``. Segments must add up to ``duration_s``. Raise ``ValueError`` when the
+settings do not fit the given rate or duration.
+"""
 
-from trafficlab.config.models import Config
+from typing import Annotated, Literal
 
+from pydantic import Field
 
-@dataclass(frozen=True, slots=True)
-class Segment:
-    """A stretch of time over which the rate changes linearly."""
-
-    duration_s: float
-    start_rps: float
-    end_rps: float
-
-    @property
-    def area(self) -> float:
-        """Expected number of requests in this segment."""
-        return (self.start_rps + self.end_rps) / 2 * self.duration_s
-
-    def time_at(self, count: float) -> float:
-        """Offset within the segment at which ``count`` requests have become due."""
-        if count <= 0:
-            return 0.0
-        half_slope = (self.end_rps - self.start_rps) / (2 * self.duration_s)
-        root = math.sqrt(max(0.0, self.start_rps**2 + 4 * half_slope * count))
-        # Numerically stable root of half_slope*t^2 + start_rps*t - count = 0.
-        return min(self.duration_s, 2 * count / (self.start_rps + root))
+from trafficlab.models.strict import NonNegativeFloat, PositiveFloat, StrictModel
+from trafficlab.workloads.segment import Segment
 
 
-def build_segments(config: Config) -> list[Segment]:
-    """Warmup (at the profile's starting rate) followed by the measured profile."""
-    rate = config.test.rate_rps
-    measured = [Segment(config.test.duration_s, rate, rate)]  # constant profile
-    if config.test.warmup_s == 0:
-        return measured
-    first = measured[0].start_rps
-    return [Segment(config.test.warmup_s, first, first), *measured]
+class ConstantProfile(StrictModel):
+    type: Literal["constant"] = "constant"
+
+    def segments(self, rate_rps: float, duration_s: float) -> list[Segment]:
+        return [Segment(duration_s, rate_rps, rate_rps)]
+
+
+class RampUpProfile(StrictModel):
+    """Rise from ``from_rps`` to the configured rate, then hold it."""
+
+    type: Literal["ramp_up"]
+    from_rps: NonNegativeFloat = 0.0
+    ramp_s: PositiveFloat | None = None  # default: the whole duration
+
+    def segments(self, rate_rps: float, duration_s: float) -> list[Segment]:
+        if self.from_rps >= rate_rps:
+            raise ValueError("ramp_up needs from_rps below test.rate_rps")
+        ramp_s = _ramp_length(self.ramp_s, duration_s)
+        ramp = Segment(ramp_s, self.from_rps, rate_rps)
+        hold_s = duration_s - ramp_s
+        return [ramp, Segment(hold_s, rate_rps, rate_rps)] if hold_s else [ramp]
+
+
+class RampDownProfile(StrictModel):
+    """Hold the configured rate, then fall to ``to_rps`` at the end."""
+
+    type: Literal["ramp_down"]
+    to_rps: NonNegativeFloat = 0.0
+    ramp_s: PositiveFloat | None = None  # default: the whole duration
+
+    def segments(self, rate_rps: float, duration_s: float) -> list[Segment]:
+        if self.to_rps >= rate_rps:
+            raise ValueError("ramp_down needs to_rps below test.rate_rps")
+        ramp_s = _ramp_length(self.ramp_s, duration_s)
+        ramp = Segment(ramp_s, rate_rps, self.to_rps)
+        hold_s = duration_s - ramp_s
+        return [Segment(hold_s, rate_rps, rate_rps), ramp] if hold_s else [ramp]
+
+
+def _ramp_length(ramp_s: float | None, duration_s: float) -> float:
+    if ramp_s is None:
+        return duration_s
+    if ramp_s > duration_s:
+        raise ValueError("ramp_s must not be longer than test.duration_s")
+    return ramp_s
+
+
+Profile = Annotated[
+    ConstantProfile | RampUpProfile | RampDownProfile,
+    Field(discriminator="type"),
+]

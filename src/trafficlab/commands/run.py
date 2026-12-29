@@ -15,7 +15,7 @@ from rich.console import Console
 from trafficlab.config import Config, Overrides, load_config
 from trafficlab.engine.requests import build_requests
 from trafficlab.engine.runner import RunResult, run_test
-from trafficlab.engine.safety import needs_confirmation, peak_rate
+from trafficlab.engine.safety import needs_confirmation
 from trafficlab.errors import TrafficLabError
 from trafficlab.reporting import build_report, write_report
 from trafficlab.reporting.console import print_summary
@@ -65,7 +65,8 @@ def run(
             raise TrafficLabError(f"output folder does not exist: {output.parent}")
         console.print(
             f"Target: {config.target.base_url}\n"
-            f"Peak {peak_rate(config):g} req/s for {config.test.duration_s:g}s "
+            f"Profile {config.workload.profile.type}, peak {config.peak_rps():g} req/s "
+            f"for {config.test.duration_s:g}s "
             f"(+{config.test.warmup_s:g}s warmup), concurrency {config.test.concurrency}, "
             f"{len(requests)} endpoint(s)",
             markup=False,

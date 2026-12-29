@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator, Iterable, Iterator
 
 from trafficlab.config.models import ArrivalProcess
 from trafficlab.engine.clock import Clock
-from trafficlab.workloads.profiles import Segment
+from trafficlab.workloads import Segment
 
 _EPSILON = 1e-9
 # A loop turn takes milliseconds under load, so a small cap limits the release rate itself

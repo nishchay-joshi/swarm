@@ -3,8 +3,8 @@
 A backend traffic simulator and load testing engine. It aims to answer one question:
 what happens to your backend when real-world traffic hits it?
 
-**Status:** early development. Constant-rate tests (uniform or Poisson arrivals) work and
-write a JSON report. Other traffic patterns, rate limiters and failure injection are not built yet.
+**Status:** early development. Tests run from the command line and write a JSON report.
+The documentation has a table of what works so far.
 Start with [docs/workflow.md](docs/workflow.md), the full documentation. The design and its reasons
 are in [docs/architecture.md](docs/architecture.md).
 
