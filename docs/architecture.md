@@ -1,19 +1,23 @@
-# TrafficLab: design and plan
+# TrafficLab architecture
 
-Status: **approved 29 December 2026.** Features are built in the order of section 6.
-F1-F8 are done. F9 is done except the Windows measurement (see benchmarks.md).
+I'm building TrafficLab to answer one question: **what happens to my backend when real-world
+traffic hits it?** This document records how I designed it and why. For how the code works
+today, what is finished and how to use it, read [workflow.md](workflow.md).
 
-## 1. Assessment
+## 1. What drives the design
 
-The requirements are sound and buildable. Three things shape the design more than anything else:
+1. **Honest measurement.** A load tester that slows down when the server slows down hides the
+   tail latency it is meant to find. This is called coordinated omission.
+2. **The generator is usually the first bottleneck.** In Python, that mostly means the HTTP
+   client.
+3. **Effects caused by my tool must never look like backend behaviour.** That covers queueing,
+   injected faults and scheduler lag.
 
-1. **Measurement honesty.** A load tester that slows down when the server slows down hides the tail latency it is meant to find (coordinated omission).
-2. **The generator is usually the first bottleneck.** In Python this means the HTTP client.
-3. **Client-caused effects must never look like backend behaviour**: queueing, injected faults, scheduler lag.
+## 2. Why aiohttp and not httpx
 
-## 2. A stack change I recommend: aiohttp instead of httpx
-
-Throwaway spike, 29 December 2026. Closed loop, 2-byte response, no TLS, client and server sharing a 2-vCPU Linux container, Python 3.13, 5 s per case. Requests per second:
+I originally specified httpx. A throwaway spike on 29 December 2026 changed my mind. It was a
+closed loop with a 2-byte response and no TLS, with client and server sharing a 2-vCPU Linux
+container, on Python 3.13, 5 s per case. Requests per second:
 
 | In flight | httpx 0.29.0 | httpx2 2.18.4 | aiohttp 3.14.5 |
 |---|---|---|---|
@@ -22,146 +26,145 @@ Throwaway spike, 29 December 2026. Closed loop, 2-byte response, no TLS, client 
 | 500 | 67 | 1,177 | 9,245 |
 | 1,000 | 56 | 835 | 9,121 |
 
-A repeat of the 100 and 500 cases agreed within about 20%. httpx 0.28.1 behaved like 0.29.0. The client used 100% of one core in every case. These are relative figures from one machine, not a claim about what TrafficLab will reach.
-
-With httpx, your example config (rate 300, concurrency 100) could not be delivered on this machine.
+A repeat of the 100 and 500 cases agreed within about 20%, and httpx 0.28.1 behaved like 0.29.0.
+These are relative figures from one machine, not a claim about TrafficLab's own throughput
+(that is in [benchmarks.md](benchmarks.md)).
 
 | Option | For | Against |
 |---|---|---|
-| **aiohttp (recommended)** | Fastest by a wide margin, stable under concurrency | No HTTP/2, different API |
+| **aiohttp (chosen)** | Fastest by a wide margin, stable under concurrency | No HTTP/2, different API |
 | httpx2 | httpx API, HTTP/2 possible, maintained | 4x to 11x slower here, falls as concurrency rises |
-| httpx | Matches the spec | Collapses under concurrency |
+| httpx | My original choice | Collapses under concurrency |
 
-The client sits behind a small `Transport` protocol, so an HTTP/2 transport can be added later.
+The client sits behind a small `Transport` protocol, so I can add an HTTP/2 transport later.
 
-## 3. Ambiguities, with proposed answers
+## 3. Decisions
 
-Each proposal applies unless you change it.
-
-| # | Question | Proposal |
+| # | Question | Decision |
 |---|---|---|
-| 1 | Open loop (arrivals ignore responses) or closed loop (N users wait for replies)? | Open loop in the MVP. Closed-loop virtual users with think time come in phase 2. |
-| 2 | `concurrency` vs `max_in_flight` | `concurrency` = requests on the wire (workers and pool size). `max_in_flight` = admitted and unfinished, so queue capacity is the difference. |
-| 3 | What does `rate` mean for non-constant profiles? | Constant: the rate. Ramp: the end (up) or start (down) rate. Spike and bursty: the baseline, with the peak set explicitly. |
-| 4 | Poisson is listed beside ramp and bursty | Split in two: a rate **profile** (constant, ramp, spike, bursty, custom) and an **arrival process** (uniform, poisson). Any pair works. |
-| 5 | Overload behaviour | `drop_new` (default), `drop_oldest`, `block`. Drops are counted apart from failures. |
-| 6 | Leaky bucket: meter or shaper? | Shaper: evenly spaced output, no burst. Token bucket allows bursts. |
-| 7 | Is warmup part of `duration`? | No. It runs first and is excluded from statistics. |
-| 8 | What counts as success? | 2xx and 3xx, overridable per endpoint. Redirects are not followed by default. |
-| 9 | Do injected errors reach the server? | No. Injected timeout, connection and HTTP errors are not sent. |
-| 10 | Injected latency in percentiles? | Excluded from backend percentiles, shown in a separate "as experienced" figure. |
-| 11 | Heavy-tailed latency | Injected delay can be fixed, lognormal or Pareto. |
-| 12 | Secrets vs reproducible reports | `${ENV_VAR}` references are stored unexpanded. Sensitive headers are redacted. Body and query values can be marked secret. |
-| 13 | When to ask for confirmation | Non-loopback target and peak rate over 100 rps or duration over 10 min. `--yes` for CI. |
-| 14 | Hard limits | Defaults of 1,000 rps and 1 hour, raised only explicitly. |
-| 15 | Not in scope | Retries, request chaining, per-request data templates, distributed generation. |
+| 1 | Open loop (arrivals ignore responses) or closed loop (users wait for replies)? | Open loop by default, because it exposes overload. Closed-loop virtual users are a separate mode. |
+| 2 | `concurrency` vs `max_in_flight` | `concurrency` is requests on the wire. `max_in_flight` is admitted and unfinished, so the difference is the queue's capacity. |
+| 3 | What does `rate_rps` mean for a changing rate? | Constant: the rate. Ramp-up: the final rate. Ramp-down: the initial rate. Spike and bursty: the baseline. Custom: the value that each point's multiplier scales. |
+| 4 | Is Poisson a traffic pattern? | No, it is an arrival process. The rate **profile** says how many requests are due; the **arrival process** says how they are spaced. Any pair works. |
+| 5 | What happens on overload? | `drop_new` (default), `drop_oldest` or `block`. Drops are counted apart from failures. |
+| 6 | Token bucket vs leaky bucket | Token bucket allows bursts up to its capacity. Leaky bucket is a shaper: evenly spaced, no bursts. |
+| 7 | Is warmup part of the duration? | No. It runs first and is left out of the statistics. |
+| 8 | What counts as success? | 2xx and 3xx, overridable per endpoint. Redirects are not followed. |
+| 9 | Do injected faults reach the server? | No. An injected failure, timeout, connection error or HTTP error is never sent. |
+| 10 | Where does injected latency show up? | Not in backend latency. A separate "experienced" figure includes it. |
+| 11 | How are secrets kept out of reports? | `${ENV_VAR}` references are stored unexpanded, sensitive names are redacted, and other fields can be listed in `secret_fields`. |
+| 12 | When does a run need confirmation? | When the target is not local and the run is above 100 req/s, longer than 10 minutes, or closed loop (its rate cannot be known in advance). |
+| 13 | Hard limits | 1,000 req/s and 1 hour by default, raised only explicitly in the file. |
+| 14 | Out of scope | Retries, request chaining, per-request data templates, distributed generation. |
 
 ## 4. Architecture
 
 ```
-YAML -> config (Pydantic) -> RateProfile (piecewise-linear segments)
-                                  |
-                          Scheduler + arrival process + injected Clock
-                                  |  (intended_time, endpoint)
-                          bounded queue + overload policy
-                                  |
-                          N fixed workers
-                            rate limiter -> failure injector -> Transport (aiohttp)
-                                  |  Outcome
-                          Recorder: HDR histograms + counters, 1 s snapshots
-                                  |
-                     live dashboard | JSON | CSV | HTML
+workload.yaml -> validated Config
+                      |
+        +-------------+--------------+
+        | open loop                  | closed loop
+  profile -> segments          virtual users
+  -> arrival process           (send, wait, think)
+        +-------------+--------------+
+                      |  Job (intended time, endpoint, planned fault)
+          bounded queue + overload policy
+                      |
+                rate limiter
+                      |
+           fixed pool of workers
+        fault injection -> Transport (aiohttp)
+                      |  Outcome
+     Recorder: histograms, counters, 1 s timeline
+                      |
+             console summary, JSON report
 ```
 
-### Critical decisions
+### Key choices
 
-- **All profiles compile to piecewise-linear segments.** A new distribution only has to emit segments, so the generator never changes. The scheduler integrates the rate over time; uniform arrivals step that integral by 1, Poisson by an Exp(1) draw.
-- **A fixed pool of workers**, never one task per request. Task count and memory stay bounded by configuration.
-- **Latency is measured from the intended start time.** Also recorded: service time (send to last byte), queue wait, scheduler lag, and `Server-Timing` when the server sends it.
-- **Every outcome has an origin**: `server`, `transport`, `client_timeout`, `injected`, `dropped`, `cancelled`. Backend error rate uses only the first three.
-- **HDR histograms** (`hdrhistogram`, 3 significant figures), mergeable. The spike measured about 0.5 µs per record and 0.4 ms per p99.9 query, so percentiles are computed once per second, not per request.
-- **One summary row per second** is kept, not one histogram per second. Percentiles with too few samples are flagged (p99.9 needs at least 10,000).
-- **Time and randomness are injected** (virtual clock, seeded RNG), so tests need no sleeps and runs can be repeated.
-- **Shutdown**: stop scheduling, drain up to the request timeout, then cancel and count what was cancelled. A second Ctrl+C forces exit.
+- **Every traffic pattern compiles to piecewise-linear segments.** The scheduler integrates the
+  rate over time. Uniform arrivals step that integral by 1, Poisson arrivals by an Exp(1) draw.
+  A new pattern only has to emit segments, so the generator never changes.
+- **A fixed pool of workers**, never one task per request. Configuration bounds memory and
+  task count.
+- **Latency runs from the intended send time.** Service time, queue wait and scheduler lag are
+  recorded separately, plus `Server-Timing` when the server sends it.
+- **Every outcome has an origin**: `server`, `transport`, `client_timeout`, `injected`, `dropped`
+  or `cancelled`. Only the first three count towards the backend's error rate.
+- **HDR histograms** at 3 significant figures. Recording is cheap and percentile queries are not,
+  so percentiles are computed once per second rather than per request.
+- **Percentiles with too few samples are flagged.** p99.9 needs at least 10,000.
+- **Both rate limiters share one algorithm (GCRA).** A leaky bucket used as a shaper is a token
+  bucket with a capacity of 1, so I don't maintain two implementations.
+- **Faults are planned when a request is scheduled**, not when it runs, so the same seed gives
+  the same faults whatever the timing.
+- **Time and randomness are injected**, so tests don't depend on real waiting and schedules
+  can be repeated.
+- **Shutdown** stops scheduling, drains, then cancels and counts what is left. A second Ctrl+C
+  cancels immediately.
 
-### Layout
-
-Your suggested tree, plus `transport/` (protocol and aiohttp) and `engine/clock.py`.
-
-### Configuration changes to your example
-
-```yaml
-workload:
-  profile: {type: bursty, high_rate: 900, high_seconds: 5, low_seconds: 15}
-  arrivals: poisson
-  seed: 42
-queue: {overload: drop_new}
-```
-
-Also: `timeout` per test and per endpoint, `expected_status`, and explicit units in field names. Unknown keys are rejected.
-
-## 5. Performance pitfalls
+## 5. Performance pitfalls I'm designing around
 
 1. **HTTP client overhead** (section 2).
-2. **Windows timers.** Your folder path shows Windows, where asyncio wake-ups can be around 15 ms apart. At 500 rps that turns a "constant" rate into bursts of about 8. The scheduler must be measured natively on Windows; `uvloop` is not available there.
-3. **Coordinated omission**, avoided by intended-time latency.
-4. **A single core.** Scheduling, I/O, statistics and the dashboard share it. The dashboard redraws at most 4 times a second, and the report warns when scheduler lag shows the generator was saturated.
-5. **Connection churn and port exhaustion**, avoided by sizing the pool to `concurrency` and reading every response body.
-6. **Per-request cost**: Pydantic models, logging and closures stay off the hot path. Pydantic is for configuration only.
-7. **Large response bodies**: stream and count, do not keep.
-8. **GC pauses** can look like backend tail latency. Measure them in benchmarks.
+2. **Windows timers.** I develop on Windows, where asyncio wake-ups can be around 15 ms apart.
+   At 500 req/s that would turn a steady rate into bursts of about 8. `uvloop` is not available
+   there, so this has to be measured natively.
+3. **Coordinated omission**, avoided by measuring from the intended send time.
+4. **One core.** Scheduling, I/O and statistics share it. Reports warn when scheduler lag shows
+   that the generator was the bottleneck.
+5. **Connection churn and port exhaustion**, avoided by sizing the pool to the concurrency and
+   reading every response body.
+6. **Per-request cost.** Pydantic is for configuration only, and nothing logs per request.
+7. **Large responses** are counted as they stream, not kept.
+8. **Garbage collection pauses** can look like backend tail latency.
 
-## 6. Features in dependency order
+## 6. Roadmap
 
-"Done" for every feature also means: tests pass, Ruff and mypy (strict) are clean, one commit.
+Every feature is done only when its tests, Ruff and strict mypy pass, its documentation is
+updated and it has its own commit. Progress is tracked in [workflow.md](workflow.md).
 
-### MVP: run a safe constant or Poisson test and get trustworthy numbers
+### MVP: trustworthy numbers from a constant or Poisson test
 
 | # | Feature | Acceptance criteria |
 |---|---|---|
-| F1 | Project scaffold | `pip install -e .[dev]` works on Python 3.12+; `trafficlab --version` prints; pytest, Ruff, mypy pass |
-| F2 | Config models and loader | Spec example (adapted) loads; unknown keys, negative values and bad URLs name the field; YAML uses safe loading; Hypothesis: invalid input never yields a config |
-| F3 | Clock and constant/Poisson scheduler | Virtual clock: constant count exact to ±1; Poisson mean within 3 standard errors over 100k arrivals; same seed gives same schedule; no drift over 1 simulated hour |
-| F4 | Weighted endpoint selection | 100k draws within 1 percentage point of weights; seeded |
-| F5 | Transport (aiohttp) | All 5 methods, headers, query, body against a local server; timeouts and connection errors classified; connections reused |
-| F6 | Executor: queue, workers, shutdown | Hypothesis: in flight never exceeds limits; offered = completed + dropped + cancelled; no leaked tasks or sockets |
-| F7 | Statistics | Percentiles within 0.1% of exact on 1M samples; merge equals single recording; memory independent of request count |
-| F8 | JSON report and `run` with safeguards | Target shown; confirmation rules enforced; secrets absent from output (test greps for them); report holds config, seed, versions, platform |
-| F9 | Generator benchmark | Null-transport and loopback results recorded with hardware; scheduling lag p50/p99 reported on your Windows machine |
+| F1 | Project scaffold | Installs on Python 3.12+; `trafficlab --version` prints |
+| F2 | Configuration | Invalid input names the field; safe YAML only; invalid input never yields a config |
+| F3 | Scheduler | Constant count exact to ±1; Poisson mean within 3 standard errors over 100k arrivals; no drift over a simulated hour |
+| F4 | Weighted endpoints | 100k draws within 1 percentage point of the weights |
+| F5 | Transport | All 5 methods against a local server; timeouts and connection errors classified; connections reused |
+| F6 | Executor | In flight never exceeds the limits; every request accounted for; no leaked tasks |
+| F7 | Statistics | Percentiles within 0.1% of exact on 1M samples; memory independent of request count |
+| F8 | `run` command and JSON report | Target shown; confirmation enforced; no secrets in output; config, seed and versions included |
+| F9 | Generator benchmarks | Results recorded with hardware, including on Windows |
 
 ### Phase 2: realistic traffic and stress
 
 | # | Feature | Acceptance criteria |
 |---|---|---|
-| F10-F12 | Ramp; spike and bursty; custom schedule | Per-second counts on a virtual clock within ±1 of the integral of the profile |
-| F13 | Token bucket | Hypothesis: admits at most `capacity + rate × t` in any window |
-| F14 | Leaky bucket | Spacing never below `1/rate` |
-| F15 | Overload policies and queue metrics | Each policy tested at 2x capacity; depth, wait and saturation time reported |
-| F16 | Failure injection | 100k trials within 3 standard errors; injected never counted as backend failure |
-| F17 | Closed-loop virtual users | Active users never exceed N |
+| F10 | Ramp-up and ramp-down | Per-second counts within ±1 of the integral of the rate |
+| F11 | Spike and bursty | Same |
+| F12 | Custom schedules | Same |
+| F13 | Token bucket | Never admits more than `capacity + rate x time` in any window |
+| F14 | Leaky bucket | Spacing never below `1 / rate` |
+| F15 | Queue metrics | Every overload policy tested at twice capacity; depth, wait and saturation reported |
+| F16 | Failure injection | Frequencies within 3 standard errors over 100k trials; injected faults never counted as backend failures |
+| F17 | Virtual users | Active users never exceed the configured count |
 
 ### Phase 3: reporting and hardening
 
 | # | Feature | Acceptance criteria |
 |---|---|---|
-| F18 | Live dashboard | Costs under 5% of throughput in benchmark |
+| F18 | Live dashboard | Costs under 5% of throughput |
 | F19 | CSV export and `report` command | Round trip from JSON matches |
-| F20 | HTML report | Self-contained file with all section F charts |
-| F21 | `benchmark` command and full suite | Concurrency 10/100/500/1000, each distribution, injection on/off |
-| F22 | Soak test and docs | 30 min run: memory growth after warmup under 10 MB; task count flat |
+| F20 | HTML report | One self-contained file with all charts |
+| F21 | `benchmark` command | Concurrency 10 to 1,000, every pattern, injection on and off |
+| F22 | Soak test | 30 minutes; memory growth after warmup under 10 MB; flat task count |
 
-## 7. Testing and benchmarking
+## 7. Testing and benchmarking strategy
 
-**Tests:** unit and property tests on the virtual clock; integration tests against a local server with controllable delay, status and disconnects; a regression test for every bug.
+Unit and property tests cover the logic, integration tests run against a real local server, and
+every bug gets a regression test before its fix.
 
-**Benchmarks, in three layers**, so network cost is not mistaken for generator cost:
-
-1. **Null transport**: scheduler, queue and statistics only.
-2. **Loopback** against a minimal server in a separate process, after checking the server has headroom.
-3. **Fixed-delay server** (for example 50 ms): does throughput follow concurrency / latency?
-
-Each records achieved vs target rate, CPU, peak memory, scheduling lag, hardware, OS, Python and library versions, and the config. Three runs, median and spread. Numeric performance targets are set after the first baseline rather than guessed.
-
-## 8. F1, project scaffold
-
-`pyproject.toml` (src layout, dependencies, Ruff, mypy, pytest settings), an empty package, `trafficlab --version`, one smoke test, `.gitignore`, a short README, and this document. One commit: `Initialize project structure`.
+Benchmarks come in three layers so that network cost is never mistaken for generator cost: a null
+transport, real loopback HTTP against a server in another process, and a server with a fixed
+delay. I set performance targets from measured baselines rather than guesses.
