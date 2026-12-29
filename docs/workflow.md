@@ -412,6 +412,9 @@ ruff format --check .
 mypy
 ```
 
+GitHub Actions runs the same checks on Linux and Windows, with Python 3.12 and 3.14, after every push
+(`.github/workflows/ci.yml`). Benchmarks don't run there, because shared machines are too uneven to time.
+
 For every feature: implement it, test it, run all four checks, update this file, then make one
 commit. For every bug: write a test that fails, fix the bug, keep the test.
 
@@ -609,3 +612,8 @@ Tests: `tests/integration/test_benchmark.py`.
 `benchmarks/soak.py` runs bursty traffic with a rate limiter and failure injection, and watches memory,
 tasks and connections every second. Thirty minutes and 1.17 million requests grew memory by 2.6 MB, with
 no growth in tasks. It is not part of `pytest` because of its length.
+
+### Continuous integration
+
+`.github/workflows/ci.yml` runs Ruff, mypy and pytest on Linux and Windows after every push and on pull
+requests. It has read-only access to the repository.
