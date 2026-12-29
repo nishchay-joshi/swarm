@@ -45,6 +45,7 @@ async def test_mixed_workload_is_counted_and_reported(server: Server) -> None:
         [{"path": "/a", "weight": 3}, {"path": "/status/500", "method": "POST"}],
         duration_s=1.5,
         warmup_s=0.5,
+        max_in_flight=1000,  # a pause of the test machine must delay requests, not drop them
     )
 
     report = await execute(config)
