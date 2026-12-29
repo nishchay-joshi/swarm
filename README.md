@@ -80,3 +80,11 @@ ruff check .
 ruff format --check .
 mypy
 ```
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licence
+
+[MIT](LICENSE)
