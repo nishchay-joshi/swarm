@@ -40,7 +40,7 @@ commit as every feature. For the reasoning behind the design, see
 | F17 Virtual users | Done |
 | F18 Live dashboard | Done |
 | F19 CSV export and `report` command | Done |
-| F20 HTML report | Planned |
+| F20 HTML report | Done |
 | F21 `benchmark` command | Planned |
 | F22 Soak test | Planned |
 
@@ -74,7 +74,11 @@ To look at a saved report again, or to export its timeline for a spreadsheet:
 ```bash
 trafficlab report results.json
 trafficlab report results.json --csv timeline.csv
+trafficlab report results.json --html report.html
 ```
+
+The HTML report is one file that works offline. Hover over a chart, or focus it and use the arrow keys,
+to read values. The same numbers are in tables at the end, with the configuration and environment.
 
 Ctrl+C stops sending new requests, waits for those in flight and still writes the report. A
 second Ctrl+C cancels the remaining requests. Exit codes: 0 finished, 1 declined at the
@@ -568,3 +572,12 @@ with the dashboard on, which is within the variation between runs. Tests: `tests
 `reporting/files.py` holds all reading and writing of report files. Files are checked before use, so a
 damaged or foreign file gives a clear message. Reports carry a `schema_version`, which must be raised
 when their layout changes incompatibly. Tests: `tests/unit/test_reports.py`.
+
+### F20 HTML report
+
+`reporting/html_report.py` lays out the page, `charts.py` draws the charts as inline SVG and
+`html_assets.py` holds the styles and script. matplotlib wasn't needed. Everything that comes from the
+report is escaped, and a content security policy stops the page from loading anything. Seconds without
+data leave gaps in the lines instead of dropping to zero. Latency bands in reports became finer, about
+12% wide, because the first version squeezed a typical run into 3 bars.
+Tests: `tests/unit/test_reports.py`.

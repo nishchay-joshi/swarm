@@ -11,7 +11,10 @@ _MIN_TAIL_SAMPLES = 10
 _MAX_US = 3_600_000_000
 # Values keep their top 11 bits, so a bucket is at most 1/1024 of its value wide.
 _KEPT_BITS = 11
-BUCKET_BOUNDS_MS = tuple(m * 10.0**e for e in range(-1, 5) for m in (1, 2, 5))
+# Reported bands: 20 per factor of ten (the R20 preferred numbers), about 12% wide each.
+_R20: tuple[float, ...] = (1, 1.12, 1.25, 1.4, 1.6, 1.8, 2, 2.24, 2.5, 2.8)
+_R20 += (3.15, 3.55, 4, 4.5, 5, 5.6, 6.3, 7.1, 8, 9)
+BUCKET_BOUNDS_MS = tuple(round(m * 10.0**e, 4) for e in range(-1, 5) for m in _R20)
 
 
 class LatencyHistogram:
@@ -91,7 +94,7 @@ class LatencyHistogram:
         return result
 
     def buckets(self) -> list[dict[str, float | int | None]]:
-        """Counts per 1-2-5 latency band; ``le_ms`` None is the overflow band."""
+        """Counts per latency band; ``le_ms`` None is the overflow band."""
         counts = [0] * (len(BUCKET_BOUNDS_MS) + 1)
         for value_us, count in self._upper_bounds():
             counts[bisect_left(BUCKET_BOUNDS_MS, value_us / 1000)] += count

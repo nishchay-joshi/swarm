@@ -7,13 +7,14 @@ import typer
 from rich.console import Console
 
 from trafficlab.errors import ReportError, TrafficLabError
-from trafficlab.reporting import load_report, timeline_csv, write_text
+from trafficlab.reporting import load_report, render_html, timeline_csv, write_text
 from trafficlab.reporting.console import print_summary
 
 
 def report(
     results: Annotated[Path, typer.Argument(help="JSON report from a run.")],
     csv: Annotated[Path | None, typer.Option(help="Write the timeline as CSV.")] = None,
+    html: Annotated[Path | None, typer.Option(help="Write an HTML report with charts.")] = None,
 ) -> None:
     """Show a saved report, and optionally export it."""
     console = Console()
@@ -26,6 +27,8 @@ def report(
             )
             print_summary(data, console)
             exports = [(csv, timeline_csv(data))] if csv else []
+            if html:
+                exports.append((html, render_html(data)))
         except (KeyError, TypeError, ValueError, AttributeError) as error:
             raise ReportError(f"{results} is damaged: {type(error).__name__}") from error
         for path, text in exports:

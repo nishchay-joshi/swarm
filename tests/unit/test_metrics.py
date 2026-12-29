@@ -68,6 +68,13 @@ def test_closing_an_interval_does_not_stall_the_event_loop() -> None:
     assert sorted(timings)[len(timings) // 2] < 0.002
 
 
+def test_reported_bands_are_fine_enough_to_show_a_shape() -> None:
+    """Regression: with 1-2-5 bands, latencies from 20 to 70 ms filled only 3 of them."""
+    bands = filled([ms / 1000 for ms in range(20, 71)]).buckets()
+
+    assert len(bands) >= 10
+
+
 def test_bucket_count_is_bounded() -> None:
     rng = random.Random(1)
     histogram = filled([10 ** rng.uniform(-6, 3.5) for _ in range(200_000)])

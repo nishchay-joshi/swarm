@@ -1,10 +1,13 @@
 import asyncio
 import csv
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 from typer.testing import CliRunner
 
 from trafficlab.cli import app
@@ -12,7 +15,9 @@ from trafficlab.config import parse_config
 from trafficlab.engine.requests import build_requests
 from trafficlab.engine.runner import run_test
 from trafficlab.errors import ReportError
-from trafficlab.reporting import build_report, load_report, write_report
+from trafficlab.metrics import LatencyHistogram
+from trafficlab.reporting import build_report, load_report, render_html, write_report
+from trafficlab.reporting.charts import Series, line_chart, nice_ticks
 from trafficlab.transport.base import Request, Response, TransportError
 
 
@@ -75,6 +80,61 @@ def test_csv_holds_the_same_timeline_as_the_json(saved: Path, tmp_path: Path) ->
             for row in csv.DictReader(file)
         ]
     assert rows == load_report(saved)["timeline"]
+
+
+def test_html_report_is_self_contained_escaped_and_complete(saved: Path, tmp_path: Path) -> None:
+    output = tmp_path / "report.html"
+
+    result = CliRunner().invoke(app, ["report", str(saved), "--html", str(output)])
+
+    assert result.exit_code == 0, result.output
+    html = output.read_text(encoding="utf-8")
+    assert "<script>alert(1)" not in html
+    assert "&lt;script&gt;alert(1)" in html
+    assert not re.search(r"""(src|href)=|url\(|@import""", html)
+    for heading in (
+        "Throughput",
+        "Latency",
+        "Error rate",
+        "Concurrency and queue",
+        "Latency distribution",
+        "Outcomes",
+        "Latency breakdown",
+        "Endpoints",
+        "Configuration",
+    ):
+        assert f">{heading}<" in html
+    assert html.count("<svg") == 5
+    assert "HTTP 500" in html
+    assert "connect" in html
+
+
+def test_html_report_copes_with_a_run_without_samples(saved: Path) -> None:
+    report = load_report(saved)
+    empty = LatencyHistogram().summary()
+    report["timeline"] = report["latency_histogram"] = []
+    report["latency"] = dict.fromkeys(report["latency"], empty)
+
+    assert "No data." in render_html(report)
+
+
+def test_gaps_in_a_line_are_not_drawn_as_zero() -> None:
+    chart = line_chart("t", [1, 2, 3, 4], [Series("a", [1, None, 3, 4])])
+
+    assert re.findall(r"[ML]\d", chart.split('class="line s1" d="')[1].split('"')[0]) == [
+        "M1",
+        "M4",
+        "L6",
+    ]
+
+
+@given(st.floats(1e-6, 1e9))
+def test_axis_ticks_cover_the_data_with_few_round_steps(top: float) -> None:
+    ticks = nice_ticks(top)
+
+    assert ticks[0] == 0
+    assert ticks[-1] >= top * (1 - 1e-6)
+    assert 2 <= len(ticks) <= 6
 
 
 @pytest.mark.parametrize(
