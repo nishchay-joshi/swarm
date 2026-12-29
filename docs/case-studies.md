@@ -59,8 +59,8 @@ project's own start script. Six read endpoints: posts, one post, feed, users, on
 | 150 | 127 | 1,075 | 1,749 | 1,853 |
 | 200 | 124 | 2,841 | 3,930 | 3,957 |
 
-- **Logins** are expensive, as secure password hashing should be. With about 10 a second, mixed with
-  profile requests, a login took 87 ms. With twice as many the worker was full and p50 passed 500 ms.
+- **Logins** are expensive, as secure password hashing should be. With about 5 a second, mixed with
+  profile requests, a login took 87 ms at p50. With about 10 the worker was full and p50 passed 500 ms.
 - **Writes**: creating 58 posts a second had a p99 of 42 ms.
 - **HTTPS** worked. At 42/s, p50 was 21 ms instead of 13 ms and p99 was 71 ms instead of 35 ms. This
   worker closes each connection after one response, so every request pays for a new handshake.
