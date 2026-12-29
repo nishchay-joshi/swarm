@@ -4,7 +4,8 @@ import asyncio
 import logging
 import random
 import secrets
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -16,12 +17,14 @@ from trafficlab.engine.scheduler import arrival_offsets, pace
 from trafficlab.metrics import Recorder
 from trafficlab.models import Job
 from trafficlab.transport.aiohttp_transport import AiohttpTransport
-from trafficlab.transport.base import Request
+from trafficlab.transport.base import Request, Transport
 from trafficlab.workloads import build_segments
 from trafficlab.workloads.selector import WeightedSelector
 
 _TICK_S = 1.0
 _log = logging.getLogger(__name__)
+
+TransportFactory = Callable[[int], AbstractAsyncContextManager[Transport]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +43,7 @@ async def run_test(
     stop: asyncio.Event,
     force: asyncio.Event,
     clock: Clock | None = None,
+    transport_factory: TransportFactory = AiohttpTransport,
 ) -> RunResult:
     clock = clock or MonotonicClock()
     seed = config.workload.seed
@@ -68,7 +72,7 @@ async def run_test(
         stopped_at = clock.now()
 
     _log.info("run_started seed=%d endpoints=%d", seed, len(endpoints))
-    async with AiohttpTransport(config.test.concurrency) as transport:
+    async with transport_factory(config.test.concurrency) as transport:
         executor = Executor(
             transport_handler(transport, requests, [e.expected_status for e in endpoints], clock),
             recorder.record,

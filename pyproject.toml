@@ -14,10 +14,12 @@ dependencies = ["aiohttp>=3.14,<4", "hdrhistogram>=0.10", "pydantic>=2.9", "pyya
 dev = [
   "hypothesis>=6.115",
   "mypy>=1.14",
+  "psutil>=6",
   "pytest>=8.3",
   "pytest-asyncio>=0.25",
   "ruff>=0.9",
   "types-PyYAML",
+  "types-psutil",
 ]
 
 [project.scripts]
