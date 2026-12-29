@@ -5,7 +5,7 @@ import logging
 import random
 import secrets
 from collections.abc import AsyncIterator, Callable, Sequence
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, aclosing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -22,6 +22,8 @@ from trafficlab.transport.base import Request, Transport
 from trafficlab.workloads.selector import WeightedSelector
 
 _TICK_S = 1.0
+# Arrivals due just before the end may be released slightly after it, but not later than this.
+_RELEASE_GRACE_S = 0.5
 _log = logging.getLogger(__name__)
 
 TransportFactory = Callable[[int], AbstractAsyncContextManager[Transport]]
@@ -35,6 +37,7 @@ class RunResult:
     started_at: datetime
     window_s: float  # measured scheduling window, shorter than configured if interrupted
     interrupted: bool
+    unreleased: int  # due within the window, but scheduling was too far behind to send them
 
 
 async def run_test(
@@ -61,13 +64,21 @@ async def run_test(
     recorder = Recorder(len(endpoints), measure_from)
     max_in_flight = config.test.effective_max_in_flight
     load = LoadGauge(max_in_flight, max_in_flight - config.test.concurrency, measure_from)
+    measure_until = measure_from + config.test.duration_s
     stopped_at: float | None = None
+    unreleased = 0
 
     async def jobs() -> AsyncIterator[Job]:
-        async for intended in pace(offsets, clock, start):
-            yield Job(selector.pick(), intended, clock.now())
+        nonlocal unreleased
+        async with aclosing(pace(offsets, clock, start)) as arrivals:
+            async for intended in arrivals:
+                released = clock.now()
+                if released > measure_until + _RELEASE_GRACE_S:
+                    unreleased = 1 + sum(1 for _ in offsets)
+                    break
+                yield Job(selector.pick(), intended, released)
         # The last arrival precedes the end of the window; finish the window.
-        await clock.sleep_until(measure_from + config.test.duration_s)
+        await clock.sleep_until(measure_until)
         load.close(clock.now())
 
     async def note_stop() -> None:
@@ -112,4 +123,4 @@ async def run_test(
     if stopped_at is not None:
         window = min(window, max(0.0, stopped_at - measure_from))
     _log.info("run_finished offered=%d interrupted=%s", recorder.totals.offered, stop.is_set())
-    return RunResult(recorder, load, seed, started_at, window, stop.is_set())
+    return RunResult(recorder, load, seed, started_at, window, stop.is_set(), unreleased)

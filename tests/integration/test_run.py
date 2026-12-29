@@ -117,6 +117,28 @@ async def test_each_overload_policy_at_twice_capacity(server: Server, policy: st
         assert latency["queue_wait"]["p50_ms"] < 250
 
 
+async def test_blocked_scheduling_ends_with_the_test_window(server: Server) -> None:
+    """Regression: a 2 s test at five times capacity went on sending for 10 s."""
+    config = make_config(
+        server.url,
+        [{"path": "/delay/50"}],
+        rate_rps=200,
+        concurrency=1,
+        max_in_flight=2,
+        overload="block",
+    )
+    started = asyncio.get_running_loop().time()
+
+    report = await execute(config)
+
+    assert asyncio.get_running_loop().time() - started < 5  # it used to need 10 s
+    summary = report["summary"]
+    assert summary["unreleased"] > 100
+    assert summary["offered"] + summary["unreleased"] == 200
+    assert any("never released" in warning for warning in report["warnings"])
+    assert not any("generator" in warning for warning in report["warnings"])
+
+
 async def test_token_bucket_limits_what_reaches_the_server(server: Server) -> None:
     config = make_config(
         server.url,

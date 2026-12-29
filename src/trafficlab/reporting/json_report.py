@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from trafficlab import __version__
-from trafficlab.config.models import Config
+from trafficlab.config.models import Config, OverloadPolicy
 from trafficlab.config.secrets import redact
 from trafficlab.engine.runner import RunResult
 from trafficlab.metrics import Counts
@@ -42,14 +42,21 @@ def _counts(counts: Counts) -> dict[str, Any]:
     }
 
 
-def _warnings(result: RunResult) -> list[str]:
+def _warnings(config: Config, result: RunResult) -> list[str]:
     recorder, warnings = result.recorder, []
+    saturated = result.load.summary()["saturated_fraction"]
     lag = recorder.scheduler_lag.percentile_ms(99)
     if lag is not None and lag > _LAG_WARNING_MS:
-        warnings.append(f"Scheduler lag p99 was {lag:.1f} ms: the generator may be the bottleneck.")
+        blocked = config.queue.overload is OverloadPolicy.BLOCK and saturated > _SATURATION_WARNING
+        cause = "the full queue held requests back" if blocked else "the generator may be too slow"
+        warnings.append(f"Scheduler lag p99 was {lag:.1f} ms: {cause}.")
+    if result.unreleased:
+        warnings.append(
+            f"{result.unreleased} requests were never released: scheduling was still behind "
+            "when the test ended."
+        )
     if recorder.totals.dropped:
         warnings.append(f"{recorder.totals.dropped} requests were dropped because of overload.")
-    saturated = result.load.summary()["saturated_fraction"]
     if saturated > _SATURATION_WARNING:
         warnings.append(f"The queue was full for {saturated:.0%} of the test.")
     if recorder.totals.cancelled:
@@ -80,6 +87,7 @@ def build_report(config: Config, result: RunResult) -> dict[str, Any]:
         "config": redacted_config(config),
         "summary": {
             **_counts(totals),
+            "unreleased": result.unreleased,
             "window_s": result.window_s,
             "offered_rps": totals.offered / result.window_s if result.window_s else 0.0,
             "throughput_rps": totals.completed / busy_s if busy_s else 0.0,
@@ -111,7 +119,7 @@ def build_report(config: Config, result: RunResult) -> dict[str, Any]:
             )
         ],
         "timeline": [asdict(row) for row in recorder.timeline],
-        "warnings": _warnings(result),
+        "warnings": _warnings(config, result),
     }
 
 

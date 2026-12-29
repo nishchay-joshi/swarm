@@ -111,7 +111,8 @@ Step by step:
    never increases the number of tasks.
 6. The outcome goes to the recorder, which updates counters and histograms. Once a second it
    closes a timeline row.
-7. At the end the executor drains what is in flight. Anything unfinished after the longest
+7. When the time is up, scheduling ends, even if it is behind (with half a second of grace).
+8. At the end the executor drains what is in flight. Anything unfinished after the longest
    request timeout plus one second is cancelled and counted.
 
 ## 4. Repository map
@@ -254,6 +255,7 @@ list any other secret query or body keys in `secret_fields`.
 | `offered` | Requests the workload called for, excluding warmup |
 | `failed` | `unexpected_status + transport_errors + timeouts` |
 | `completed` | `successful + failed`; `error_rate` and `timeout_rate` are shares of this |
+| `unreleased` | Due during the test, but scheduling was still behind when time ran out. Never sent and not part of `offered` |
 | `dropped` | Discarded by the overload policy, never sent |
 | `cancelled` | Unfinished at shutdown |
 
@@ -283,8 +285,7 @@ final drain are left out.
 | `saturated_s`, `saturated_fraction` | Time spent at `max_in_flight`, when the overload policy acts |
 
 How overload looks under each policy: `drop_new` and `drop_oldest` show drops with bounded latency.
-`block` shows no drops, but growing `scheduler_lag` and `response` latency. Requests it had not yet
-released when the time ran out are not counted as offered.
+`block` shows no drops, but growing `scheduler_lag` and `response` latency.
 
 ### Other sections
 
@@ -423,3 +424,7 @@ change to it, so short queues that the once-a-second timeline would miss still c
 a new `load` section and warns when the queue was full for more than 1% of the test. Every overload
 policy is tested against a real server at twice its capacity.
 Tests: `tests/unit/test_load.py`, `tests/integration/test_run.py`.
+
+Bug found and fixed: with `block`, scheduling kept going until every overdue request had been sent, so
+an overloaded 2 s test ran for 10 s and could have passed the safety limit on duration. Scheduling now
+ends with the test, and the requests it never got to are reported as `unreleased`.

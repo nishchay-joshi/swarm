@@ -2,7 +2,7 @@
 
 import asyncio
 import random
-from collections.abc import AsyncIterator, Iterable, Iterator
+from collections.abc import AsyncGenerator, Iterable, Iterator
 
 from trafficlab.config.models import ArrivalProcess
 from trafficlab.engine.clock import Clock
@@ -38,7 +38,7 @@ def arrival_offsets(
         segment_start += segment.duration_s
 
 
-async def pace(offsets: Iterable[float], clock: Clock, start: float) -> AsyncIterator[float]:
+async def pace(offsets: Iterable[float], clock: Clock, start: float) -> AsyncGenerator[float, None]:
     """Yield each intended absolute send time once it is due.
 
     When behind schedule, due arrivals are released back to back (never skipped), with
