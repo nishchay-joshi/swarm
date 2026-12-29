@@ -4,6 +4,8 @@ import random
 from typing import Any
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from trafficlab.config import Config, parse_config
 from trafficlab.config.models import ArrivalProcess
@@ -42,6 +44,7 @@ PROFILES: list[dict[str, Any]] = [
     {"type": "ramp_down"},
     {"type": "ramp_down", "to_rps": 20, "ramp_s": 5},
     {"type": "spike", "peak_rps": 500, "start_s": 4.5, "length_s": 3},
+    {"type": "bursty", "high_rps": 400, "high_s": 1.5, "low_s": 2.25},
 ]
 
 
@@ -73,6 +76,27 @@ def test_ramp_down_holds_then_falls() -> None:
     ]
 
 
+def test_bursty_alternates_and_is_cut_at_the_duration() -> None:
+    profile = {"type": "bursty", "high_rps": 400, "high_s": 3, "low_s": 6}
+
+    assert load(profile).segments() == [
+        Segment(6, 100, 100),
+        Segment(3, 400, 400),
+        Segment(6, 100, 100),
+        Segment(3, 400, 400),
+        Segment(2, 100, 100),
+    ]
+
+
+@given(st.floats(0.1, 10), st.floats(0.1, 10), st.floats(10.1, 100))
+def test_bursty_always_fills_the_duration(high: float, low: float, duration: float) -> None:
+    profile = {"type": "bursty", "high_rps": 400, "high_s": high, "low_s": low}
+    segments = load(profile, duration=duration).segments()
+
+    assert math.isclose(sum(s.duration_s for s in segments), duration)
+    assert all(s.duration_s > 0 for s in segments)
+
+
 @pytest.mark.parametrize("start", [0, 17])
 def test_a_spike_at_either_edge_leaves_no_empty_segment(start: float) -> None:
     config = load({"type": "spike", "peak_rps": 500, "start_s": start, "length_s": 3})
@@ -92,6 +116,9 @@ def test_a_spike_at_either_edge_leaves_no_empty_segment(start: float) -> None:
         ({"type": "spike", "start_s": 1, "length_s": 1}, "peak_rps"),
         ({"type": "spike", "peak_rps": 50, "start_s": 1, "length_s": 1}, "peak_rps"),
         ({"type": "spike", "peak_rps": 500, "start_s": 15, "length_s": 6}, "within"),
+        ({"type": "bursty", "high_rps": 50, "high_s": 1, "low_s": 1}, "high_rps"),
+        ({"type": "bursty", "high_rps": 400, "high_s": 1, "low_s": 20}, "low_s"),
+        ({"type": "bursty", "high_rps": 400, "high_s": 0.01, "low_s": 1}, "high_s"),
         ({"type": "spike", "peak_rps": 5000, "start_s": 1, "length_s": 1}, "max_rate_rps"),
     ],
 )

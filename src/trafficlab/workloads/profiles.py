@@ -5,6 +5,7 @@ it to ``Profile``. Segments must add up to ``duration_s``. Raise ``ValueError`` 
 settings do not fit the given rate or duration.
 """
 
+import itertools
 from typing import Annotated, Literal
 
 from pydantic import Field
@@ -74,6 +75,33 @@ class SpikeProfile(StrictModel):
         return [piece for piece in pieces if piece.duration_s > 0]
 
 
+class BurstyProfile(StrictModel):
+    """Alternate between the configured rate and ``high_rps``, starting with the former."""
+
+    type: Literal["bursty"]
+    high_rps: PositiveFloat
+    high_s: Annotated[float, Field(ge=0.1, allow_inf_nan=False)]
+    low_s: Annotated[float, Field(ge=0.1, allow_inf_nan=False)]
+
+    def segments(self, rate_rps: float, duration_s: float) -> list[Segment]:
+        if self.high_rps <= rate_rps:
+            raise ValueError("bursty needs high_rps above test.rate_rps")
+        if self.low_s >= duration_s:
+            raise ValueError("bursty needs low_s below test.duration_s, or no burst would happen")
+        cycle_s = self.low_s + self.high_s
+        edges = [0.0]
+        cycle = 0
+        while edges[-1] < duration_s:  # computed from the cycle number, so errors cannot add up
+            edges += [cycle * cycle_s + self.low_s, (cycle + 1) * cycle_s]
+            cycle += 1
+        rates = itertools.cycle((rate_rps, self.high_rps))
+        return [
+            Segment(min(end, duration_s) - start, rate, rate)
+            for (start, end), rate in zip(itertools.pairwise(edges), rates, strict=False)
+            if start < duration_s
+        ]
+
+
 def _ramp_length(ramp_s: float | None, duration_s: float) -> float:
     if ramp_s is None:
         return duration_s
@@ -83,6 +111,6 @@ def _ramp_length(ramp_s: float | None, duration_s: float) -> float:
 
 
 Profile = Annotated[
-    ConstantProfile | RampUpProfile | RampDownProfile | SpikeProfile,
+    ConstantProfile | RampUpProfile | RampDownProfile | SpikeProfile | BurstyProfile,
     Field(discriminator="type"),
 ]

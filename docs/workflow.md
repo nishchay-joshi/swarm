@@ -31,7 +31,7 @@ commit as every feature. For the reasoning behind the design, see
 | F8 `run` command and JSON report | Done |
 | F9 Generator benchmarks | Done on Linux, Windows not measured |
 | F10 Ramp-up and ramp-down | Done |
-| F11 Spike and bursty | Spike done |
+| F11 Spike and bursty | Done |
 | F12 Custom schedules | Planned |
 | F13 Token bucket | Planned |
 | F14 Leaky bucket | Planned |
@@ -173,6 +173,7 @@ Each endpoint has `path` (required), `method` (`GET`), `weight` (1), `headers`, 
 | `ramp_up` | Rises to `rate_rps`, then holds it | `from_rps` (0), `ramp_s` (whole duration) |
 | `ramp_down` | Holds `rate_rps`, then falls at the end | `to_rps` (0), `ramp_s` (whole duration) |
 | `spike` | `rate_rps`, with one sudden jump | `peak_rps`, `start_s`, `length_s` (all required) |
+| `bursty` | Alternates `rate_rps` for `low_s` and `high_rps` for `high_s` | `high_rps`, `high_s`, `low_s` (all required) |
 
 ```yaml
 test: {duration_s: 60, rate_rps: 200}
@@ -334,3 +335,7 @@ duration are rejected when the file is loaded. Tests: `tests/unit/test_profiles.
 gradual one is what the ramps are for. A spike that doesn't fit inside the duration is rejected
 rather than cut short, so shortening a run with `--duration` can't silently remove it.
 Tests: `tests/unit/test_profiles.py`.
+
+**Bursty**: repeats a quiet period at `rate_rps` and a burst at `high_rps`, starting quiet and cut off
+at the end of the run. Combine it with `arrivals: poisson` for traffic that is irregular at both
+scales.
