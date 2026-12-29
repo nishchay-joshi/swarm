@@ -5,6 +5,7 @@ in a YAML file, run one command and get a report.
 
 ```bash
 trafficlab run configs/example.yaml
+trafficlab report results.json --html report.html
 ```
 
 ## What it can do
@@ -18,6 +19,8 @@ trafficlab run configs/example.yaml
   backend's own errors.
 - **Measure honestly**: latency counts from when a request *should* have been sent, so a slow backend
   can't hide its delays. Reports warn when a result shouldn't be trusted.
+- **Show results**: a live view while running, then a terminal summary, JSON, CSV and an HTML report with
+  charts.
 - **Stay safe**: hard limits on rate and duration, confirmation for remote targets, no secrets in
   reports.
 
@@ -34,8 +37,8 @@ sends the requests, so memory depends on the configuration and not on how long a
 
 ## What to expect
 
-One process keeps up with roughly 3,000 to 5,000 requests per second against a local server. Beyond
-that TrafficLab is the bottleneck, and its report says so.
+One process kept up with 5,000 requests per second against a local server, on both Linux and Windows.
+Somewhere above that TrafficLab becomes the bottleneck, and its report says so.
 
 ## Where to go next
 

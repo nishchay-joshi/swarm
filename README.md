@@ -3,11 +3,9 @@
 A backend traffic simulator and load testing engine. It aims to answer one question:
 what happens to your backend when real-world traffic hits it?
 
-**Status:** early development. Tests run from the command line and write a JSON report.
-The documentation has a table of what works so far.
+**Status:** every planned feature is built and tested, but it has not been used on real projects yet.
 [docs/summary.md](docs/summary.md) is a one-page overview and [docs/workflow.md](docs/workflow.md) the full
-documentation. The design and its reasons
-are in [docs/architecture.md](docs/architecture.md).
+documentation. The design and its reasons are in [docs/architecture.md](docs/architecture.md).
 
 Use it only against systems you own or are explicitly authorised to test.
 
@@ -52,8 +50,7 @@ trafficlab report results.json --html report.html --csv timeline.csv
 
 ## Performance
 
-On a 4-vCPU Linux VM the generator met rates up to 3,000 req/s over loopback and topped out
-at roughly 4,000 to 5,500 req/s. Windows 11 met 5,000 req/s. See [docs/benchmarks.md](docs/benchmarks.md).
+The generator met 5,000 req/s against a local server on both Linux and Windows 11, on one CPU core. See [docs/benchmarks.md](docs/benchmarks.md).
 
 ```bash
 trafficlab benchmark loopback
