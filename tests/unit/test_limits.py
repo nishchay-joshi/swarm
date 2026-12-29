@@ -80,7 +80,7 @@ async def test_leaky_bucket_delivers_its_rate_on_a_real_clock() -> None:
     gaps = sorted(b - a for a, b in pairwise(sent))
 
     # The median, so that a pause of the test machine cannot fail the test.
-    assert 0.0009 < gaps[len(gaps) // 2] < 0.0012
+    assert 0.0009 < gaps[len(gaps) // 2] < 0.0011
 
 
 async def run_gated(
