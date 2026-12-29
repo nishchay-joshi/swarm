@@ -1,11 +1,9 @@
 """The JSON report: results plus everything needed to repeat the run (secrets removed)."""
 
-import json
 import os
 import platform
 from dataclasses import asdict
 from importlib.metadata import version
-from pathlib import Path
 from typing import Any
 
 from trafficlab import __version__
@@ -14,7 +12,7 @@ from trafficlab.config.secrets import redact
 from trafficlab.engine.runner import RunResult
 from trafficlab.metrics import Counts
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 1  # raise when a change would break readers of older reports
 _LAG_WARNING_MS = 10.0
 _SATURATION_WARNING = 0.01
 
@@ -131,10 +129,3 @@ def build_report(config: Config, result: RunResult) -> dict[str, Any]:
         "timeline": [asdict(row) for row in recorder.timeline],
         "warnings": _warnings(config, result),
     }
-
-
-def write_report(report: dict[str, Any], path: Path) -> None:
-    """Write to a temporary file first so a crash cannot leave a truncated report."""
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    temporary.replace(path)

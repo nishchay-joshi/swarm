@@ -39,7 +39,7 @@ commit as every feature. For the reasoning behind the design, see
 | F16 Failure injection | Done |
 | F17 Virtual users | Done |
 | F18 Live dashboard | Done |
-| F19 CSV export and `report` command | Planned |
+| F19 CSV export and `report` command | Done |
 | F20 HTML report | Planned |
 | F21 `benchmark` command | Planned |
 | F22 Soak test | Planned |
@@ -69,9 +69,16 @@ Only test systems you own or are authorised to test.
 While a test runs, a live view shows throughput, latency for the last second, request counts and load.
 The final summary replaces it.
 
+To look at a saved report again, or to export its timeline for a spreadsheet:
+
+```bash
+trafficlab report results.json
+trafficlab report results.json --csv timeline.csv
+```
+
 Ctrl+C stops sending new requests, waits for those in flight and still writes the report. A
 second Ctrl+C cancels the remaining requests. Exit codes: 0 finished, 1 declined at the
-confirmation, 2 configuration or file error, 130 interrupted.
+confirmation, 2 configuration, report or file error, 130 interrupted.
 
 ## 3. How a run works
 
@@ -554,3 +561,10 @@ Found by running the tests and benchmarks on Windows 11 with Python 3.14.
 plain text because a Rich table took 2 to 15 ms to draw, which would have paused the generator and
 distorted the results; the text takes about 0.2 ms. With the generator saturated, medians were 4% lower
 with the dashboard on, which is within the variation between runs. Tests: `tests/unit/test_dashboard.py`.
+
+### F19 CSV export and report command
+
+`commands/report.py` prints the summary of a saved report and exports its timeline.
+`reporting/files.py` holds all reading and writing of report files. Files are checked before use, so a
+damaged or foreign file gives a clear message. Reports carry a `schema_version`, which must be raised
+when their layout changes incompatibly. Tests: `tests/unit/test_reports.py`.

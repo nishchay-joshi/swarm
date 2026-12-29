@@ -7,3 +7,7 @@ class TrafficLabError(Exception):
 
 class ConfigError(TrafficLabError):
     """The workload configuration is missing, malformed or unsafe."""
+
+
+class ReportError(TrafficLabError):
+    """A saved report cannot be read."""
