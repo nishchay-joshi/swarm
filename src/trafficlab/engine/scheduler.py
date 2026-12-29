@@ -9,7 +9,9 @@ from trafficlab.engine.clock import Clock
 from trafficlab.workloads.profiles import Segment
 
 _EPSILON = 1e-9
-_MAX_DISPATCHES_WITHOUT_YIELD = 100
+# A loop turn takes milliseconds under load, so a small cap limits the release rate itself
+# (measured: 100 gave 2.8 s of lag under overload, 1000 gave 9 ms at concurrency 100).
+_MAX_DISPATCHES_WITHOUT_YIELD = 1_000
 
 
 def arrival_offsets(

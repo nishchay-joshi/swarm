@@ -1,3 +1,4 @@
+import asyncio
 import math
 import random
 from itertools import pairwise
@@ -96,3 +97,23 @@ async def test_pace_releases_every_arrival_even_when_late() -> None:
 
     assert released == [0.0, 0.5, 20.0]
     assert clock.time == 20.0
+
+
+async def test_overdue_arrivals_are_released_in_large_batches() -> None:
+    """Regression: 100 releases per loop turn let lag grow without bound under overload."""
+    turns = 0
+
+    async def count_turns() -> None:
+        nonlocal turns
+        while True:
+            turns += 1
+            await asyncio.sleep(0)
+
+    clock = VirtualClock()
+    clock.time = 100.0
+    counter = asyncio.create_task(count_turns())
+    released = [t async for t in pace([0.0] * 5000, clock, start=0.0)]
+    counter.cancel()
+
+    assert len(released) == 5000
+    assert 2 <= turns <= 10  # yields to workers, but not once per 100 arrivals
