@@ -41,7 +41,7 @@ commit as every feature. For the reasoning behind the design, see
 | F18 Live dashboard | Done |
 | F19 CSV export and `report` command | Done |
 | F20 HTML report | Done |
-| F21 `benchmark` command | Planned |
+| F21 `benchmark` command | Done |
 | F22 Soak test | Planned |
 
 ## 2. Using it
@@ -79,6 +79,15 @@ trafficlab report results.json --html report.html
 
 The HTML report is one file that works offline. Hover over a chart, or focus it and use the arrow keys,
 to read values. The same numbers are in tables at the end, with the configuration and environment.
+
+To measure how fast TrafficLab itself is on your machine:
+
+```bash
+trafficlab benchmark                  # everything, about 9 minutes
+trafficlab benchmark loopback -o results/loopback.md
+```
+
+It needs `psutil`, which comes with the `dev` and `benchmark` extras.
 
 Ctrl+C stops sending new requests, waits for those in flight and still writes the report. A
 second Ctrl+C cancels the remaining requests. Exit codes: 0 finished, 1 declined at the
@@ -151,7 +160,8 @@ Step by step:
 | `src/trafficlab/errors.py` | Errors shown to the user |
 | `configs/` | Example workload files |
 | `tests/unit/`, `tests/integration/` | Tests; integration tests start a real local server |
-| `benchmarks/` | Benchmarks of TrafficLab itself |
+| `src/trafficlab/benchmark/` | The `benchmark` command: scenarios, harness and local server |
+| `benchmarks/` | Benchmarks of single operations |
 | `docs/` | This file, the architecture and benchmark results |
 
 ## 5. Configuration reference
@@ -407,7 +417,7 @@ commit. For every bug: write a test that fails, fix the bug, keep the test.
 
 - Pure logic is tested with property tests (Hypothesis) and a virtual clock.
 - Anything that touches HTTP is tested against a local server in `tests/conftest.py`.
-- `benchmarks/micro.py` times single operations. `benchmarks/generator.py` measures whole runs in
+- `benchmarks/micro.py` times single operations. `trafficlab benchmark` measures whole runs in
   four layers: `null`, `features`, `loopback` and `delayed`.
 
 ## 8. Extending it
@@ -472,7 +482,7 @@ Tests: `tests/integration/test_run.py`.
 
 ### F9 Generator benchmarks
 
-`benchmarks/` measures the generator itself. Results are in [benchmarks.md](benchmarks.md). Bug found
+The harness, now `src/trafficlab/benchmark/`, measures the generator itself. Results are in [benchmarks.md](benchmarks.md). Bug found
 and fixed: the scheduler released too few overdue requests per event-loop turn and fell seconds behind
 under overload. After phase 2, a `features` layer was added to compare the cost of each pattern, limiter,
 failure injection and virtual users.
@@ -581,3 +591,11 @@ report is escaped, and a content security policy stops the page from loading any
 data leave gaps in the lines instead of dropping to zero. Latency bands in reports became finer, about
 12% wide, because the first version squeezed a typical run into 3 bars.
 Tests: `tests/unit/test_reports.py`.
+
+### F21 Benchmark command
+
+The harness moved into the package, so `trafficlab benchmark` works after a normal install. It starts a
+local server on a free port, runs every sample in a fresh process and prints Markdown tables with the
+environment. The scenarios cover every traffic pattern, both limiters, injection, virtual users and 10 to
+1,000 concurrent requests; a test fails if a new pattern is added without a scenario.
+Tests: `tests/integration/test_benchmark.py`.

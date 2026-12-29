@@ -40,6 +40,7 @@ Edit `configs/example.yaml` to point at your API, then:
 ```bash
 trafficlab run configs/example.yaml
 trafficlab run configs/example.yaml --duration 30 --rate 200 --concurrency 50 -o results.json
+trafficlab report results.json --html report.html --csv timeline.csv
 ```
 
 - Latency is measured from when a request was *meant* to be sent, so queueing is included.
@@ -55,7 +56,7 @@ On a 4-vCPU Linux VM the generator met rates up to 3,000 req/s over loopback and
 at roughly 4,000 to 5,500 req/s. Windows 11 met 5,000 req/s. See [docs/benchmarks.md](docs/benchmarks.md).
 
 ```bash
-python benchmarks/generator.py loopback
+trafficlab benchmark loopback
 ```
 
 ## Checks

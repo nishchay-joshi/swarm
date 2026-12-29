@@ -1,4 +1,4 @@
-"""Minimal keep-alive HTTP server for GET benchmarks: ``server.py PORT [DELAY_MS]``."""
+"""Minimal keep-alive HTTP server for GET requests: ``PORT [DELAY_MS]``; port 0 picks one."""
 
 import asyncio
 import os
@@ -36,7 +36,8 @@ async def main(port: int, delay_s: float) -> None:
         lambda: Responder(delay_s), "127.0.0.1", port, backlog=4096
     )
     # The parent needs this pid: in a Windows venv it only knows the pid of a launcher.
-    print(f"ready {os.getpid()}", flush=True)
+    port = server.sockets[0].getsockname()[1]
+    print(f"ready {os.getpid()} {port}", flush=True)
     await server.serve_forever()
 
 

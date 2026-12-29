@@ -5,6 +5,7 @@ from typing import Annotated
 import typer
 
 from trafficlab import __version__
+from trafficlab.commands.benchmark import benchmark
 from trafficlab.commands.report import report
 from trafficlab.commands.run import run
 
@@ -17,6 +18,7 @@ app = typer.Typer(
 )
 app.command()(run)
 app.command()(report)
+app.command()(benchmark)
 
 
 def _print_version(value: bool) -> None:
