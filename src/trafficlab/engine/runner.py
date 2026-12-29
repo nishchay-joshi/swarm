@@ -72,7 +72,7 @@ async def run_test(
     measure_from = start + config.test.warmup_s
     recorder = Recorder(len(endpoints), measure_from)
     max_in_flight = config.test.effective_max_in_flight
-    load = LoadGauge(max_in_flight, max_in_flight - config.test.concurrency, measure_from)
+    load = LoadGauge(max_in_flight, measure_from)
     measure_until = measure_from + config.test.duration_s
     stopped_at: float | None = None
     users = None

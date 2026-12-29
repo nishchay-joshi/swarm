@@ -43,7 +43,7 @@ The client sits behind a small `Transport` protocol, so I can add an HTTP/2 tran
 | # | Question | Decision |
 |---|---|---|
 | 1 | Open loop (arrivals ignore responses) or closed loop (users wait for replies)? | Open loop by default, because it exposes overload. Closed-loop virtual users are a separate mode. |
-| 2 | `concurrency` vs `max_in_flight` | `concurrency` is requests on the wire. `max_in_flight` is admitted and unfinished, so the difference is the queue's capacity. |
+| 2 | `concurrency` vs `max_in_flight` | `concurrency` is requests on the wire. `max_in_flight` is admitted and unfinished, so it also bounds the queue. |
 | 3 | What does `rate_rps` mean for a changing rate? | Constant: the rate. Ramp-up: the final rate. Ramp-down: the initial rate. Spike and bursty: the baseline. Custom: the value that each point's multiplier scales. |
 | 4 | Is Poisson a traffic pattern? | No, it is an arrival process. The rate **profile** says how many requests are due; the **arrival process** says how they are spaced. Any pair works. |
 | 5 | What happens on overload? | `drop_new` (default), `drop_oldest` or `block`. Drops are counted apart from failures. |
@@ -165,6 +165,6 @@ updated and it has its own commit. Progress is tracked in [workflow.md](workflow
 Unit and property tests cover the logic, integration tests run against a real local server, and
 every bug gets a regression test before its fix.
 
-Benchmarks come in three layers so that network cost is never mistaken for generator cost: a null
-transport, real loopback HTTP against a server in another process, and a server with a fixed
+Benchmarks come in layers so that network cost is never mistaken for generator cost: a null
+transport (overall and per feature), real loopback HTTP against a server in another process, and a server with a fixed
 delay. I set performance targets from measured baselines rather than guesses.

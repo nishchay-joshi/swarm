@@ -105,8 +105,9 @@ async def test_each_overload_policy_at_twice_capacity(server: Server, policy: st
     report = await execute(config)
 
     summary, load, latency = report["summary"], report["load"], report["latency"]
-    assert load["queue_peak"] == load["queue_capacity"] == 10
+    assert load["admitted_peak"] == load["max_in_flight"] == 15
     assert load["in_flight_peak"] == 5
+    assert load["queue_peak"] >= 10
     assert load["saturated_fraction"] > 0.4
     assert any("full" in warning for warning in report["warnings"])
     if policy == "block":
@@ -195,6 +196,23 @@ async def test_disabled_injection_does_nothing(server: Server) -> None:
 
     assert report["summary"]["injected"] == 0
     assert report["summary"]["successful"] == 20
+
+
+async def test_queue_can_use_all_of_max_in_flight_while_a_limiter_holds_it(server: Server) -> None:
+    """Regression: the report gave the queue a capacity (here 5) that it could exceed."""
+    config = make_config(
+        server.url,
+        [{"path": "/a"}],
+        concurrency=5,
+        max_in_flight=10,
+        duration_s=0.5,
+        timeout_s=0.2,
+        rate_limiter={"algorithm": "token_bucket", "capacity": 1, "refill_rps": 5},
+    )
+
+    load = (await execute(config))["load"]
+
+    assert load["queue_peak"] == load["admitted_peak"] == load["max_in_flight"] == 10
 
 
 async def test_timeouts_are_counted(server: Server) -> None:

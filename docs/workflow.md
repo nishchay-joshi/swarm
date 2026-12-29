@@ -105,9 +105,9 @@ Step by step:
 2. `arrival_offsets` turns segments into send times by following the integral of the rate.
    Uniform arrivals fall exactly one request apart. Poisson arrivals are randomly spaced around
    the same average.
-   With virtual users, `engine/users.py` produces the send times instead of steps 1 to 3.
 3. `pace` waits for each send time and releases the job. If it is behind, it releases overdue
    jobs back to back and never skips one. It does not look at responses: this is an *open loop*.
+   With virtual users, `engine/users.py` replaces steps 1 to 3 and *does* wait for outcomes.
 4. The executor admits the job if fewer than `max_in_flight` are unfinished. Otherwise the
    overload policy decides.
 5. If a rate limiter is configured, the next job leaves the queue only when the limiter allows it.
@@ -117,7 +117,7 @@ Step by step:
    closes a timeline row.
 7. When the time is up, scheduling ends, even if it is behind (with half a second of grace).
 8. At the end the executor drains what is in flight. Anything unfinished after the longest
-   request timeout plus one second is cancelled and counted.
+   request timeout plus one second (plus the longest injected delay) is cancelled and counted.
 
 ## 4. Repository map
 
@@ -159,7 +159,7 @@ Unknown keys, duplicate keys and invalid values are rejected with the name of th
 | `warmup_s` | 0 | Extra time before measurement, at the starting rate, not in the statistics |
 | `rate_rps` | 10 | Requests per second. Not allowed with `virtual_users` |
 | `concurrency` | 50 | Requests on the wire at once, and connection pool size |
-| `max_in_flight` | 2 x concurrency | On the wire plus queued |
+| `max_in_flight` | 2 x concurrency | On the wire plus queued. The queue can use all of it while workers are idle, for example behind a rate limiter |
 | `timeout_s` | 10 | Per request, from sending to the last byte |
 
 ### `workload`
@@ -357,7 +357,8 @@ final drain are left out.
 | Field | Meaning |
 |---|---|
 | `in_flight_mean`, `in_flight_peak` | Requests on the wire |
-| `queue_mean`, `queue_peak`, `queue_capacity` | Requests waiting, and the most that can wait |
+| `queue_mean`, `queue_peak` | Requests waiting |
+| `admitted_peak`, `max_in_flight` | Most requests on the wire and waiting at once, and the limit |
 | `saturated_s`, `saturated_fraction` | Time spent at `max_in_flight`, when the overload policy acts |
 
 How overload looks under each policy: `drop_new` and `drop_oldest` show drops with bounded latency.
@@ -385,7 +386,7 @@ commit. For every bug: write a test that fails, fix the bug, keep the test.
 - Pure logic is tested with property tests (Hypothesis) and a virtual clock.
 - Anything that touches HTTP is tested against a local server in `tests/conftest.py`.
 - `benchmarks/micro.py` times single operations. `benchmarks/generator.py` measures whole runs in
-  three layers: `null`, `loopback` and `delayed`.
+  four layers: `null`, `features`, `loopback` and `delayed`.
 
 ## 8. Extending it
 
@@ -450,7 +451,8 @@ Tests: `tests/integration/test_run.py`.
 
 `benchmarks/` measures the generator itself. Results are in [benchmarks.md](benchmarks.md). Bug found
 and fixed: the scheduler released too few overdue requests per event-loop turn and fell seconds behind
-under overload.
+under overload. After phase 2, a `features` layer was added to compare the cost of each pattern, limiter,
+failure injection and virtual users.
 
 ### F10 Ramp-up and ramp-down
 
@@ -498,7 +500,8 @@ Tests: `tests/unit/test_limits.py`.
 `metrics/load.py` integrates requests in flight and queued over time. The executor reports each
 change to it, so short queues that the once-a-second timeline would miss still count. The report has
 a new `load` section and warns when the queue was full for more than 1% of the test. Every overload
-policy is tested against a real server at twice its capacity.
+policy is tested against a real server at twice its capacity. Bug found and fixed: the report first gave
+the queue a fixed capacity, but it can use all of `max_in_flight` while a limiter holds requests back.
 Tests: `tests/unit/test_load.py`, `tests/integration/test_run.py`.
 
 Bug found and fixed: with `block`, scheduling kept going until every overdue request had been sent, so

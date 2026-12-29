@@ -32,8 +32,9 @@ def print_summary(report: dict[str, Any], console: Console) -> None:
     load = report["load"]
     console.print(
         f"In flight mean {load['in_flight_mean']:.1f}, peak {load['in_flight_peak']}  "
-        f"queue mean {load['queue_mean']:.1f}, peak {load['queue_peak']} "
-        f"of {load['queue_capacity']}  full {load['saturated_fraction']:.1%} of the time"
+        f"queue mean {load['queue_mean']:.1f}, peak {load['queue_peak']}, "
+        f"both together peak {load['admitted_peak']} of {load['max_in_flight']}, "
+        f"full {load['saturated_fraction']:.1%} of the time"
     )
     if report["status_codes"]:
         console.print("Status codes:", report["status_codes"])
