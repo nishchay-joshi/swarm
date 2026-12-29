@@ -134,7 +134,8 @@ class Recorder:
         duration = now - self._interval_start
         if duration <= 0:
             return None
-        counts, latency = self._interval, self._interval_latency
+        counts = self._interval
+        p50, p95, p99 = self._interval_latency.percentiles_ms((50, 95, 99))
         row = TimelineRow(
             elapsed_s=now - self.measure_from,
             completed=counts.completed,
@@ -142,9 +143,9 @@ class Recorder:
             injected=counts.injected,
             dropped=counts.dropped,
             throughput_rps=counts.completed / duration,
-            p50_ms=latency.percentile_ms(50),
-            p95_ms=latency.percentile_ms(95),
-            p99_ms=latency.percentile_ms(99),
+            p50_ms=p50,
+            p95_ms=p95,
+            p99_ms=p99,
             in_flight=in_flight,
             queued=queued,
         )

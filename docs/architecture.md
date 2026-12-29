@@ -91,8 +91,9 @@ workload.yaml -> validated Config
   recorded separately, plus `Server-Timing` when the server sends it.
 - **Every outcome has an origin**: `server`, `transport`, `client_timeout`, `injected`, `dropped`
   or `cancelled`. Only the first three count towards the backend's error rate.
-- **HDR histograms** at 3 significant figures. Recording is cheap and percentile queries are not,
-  so percentiles are computed once per second rather than per request.
+- **A sparse HDR histogram** at 3 significant figures. I first used the `hdrhistogram` library, but
+  its dense arrays froze the event loop for about 8 ms every second, which shows up as latency.
+  Mine keeps the same bucket layout and stores only occupied buckets.
 - **Percentiles with too few samples are flagged.** p99.9 needs at least 10,000.
 - **Both rate limiters share one algorithm (GCRA).** A leaky bucket used as a shaper is a token
   bucket with a capacity of 1, so I don't maintain two implementations.

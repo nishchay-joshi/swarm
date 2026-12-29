@@ -84,7 +84,7 @@ def build_report(config: Config, result: RunResult) -> dict[str, Any]:
             "python": platform.python_version(),
             "platform": platform.platform(),
             "cpu_count": os.cpu_count(),
-            "libraries": {n: version(n) for n in ("aiohttp", "hdrhistogram", "pydantic")},
+            "libraries": {n: version(n) for n in ("aiohttp", "pydantic")},
         },
         "started_at": result.started_at.isoformat(),
         "seed": result.seed,

@@ -437,7 +437,8 @@ Tests: `tests/unit/test_executor.py`.
 
 ### F7 Statistics
 
-`metrics/histogram.py` wraps an HDR histogram (1 µs to 1 hour, 3 significant figures).
+`metrics/histogram.py` is a high dynamic range histogram (1 µs to 1 hour, 3 significant figures).
+It replaced the `hdrhistogram` library, which paused the event loop for about 8 ms every second.
 `metrics/recorder.py` keeps totals, per-endpoint figures and a one-second timeline, so memory does not
 grow with the number of requests. Tests: `tests/unit/test_metrics.py`.
 

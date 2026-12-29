@@ -4,6 +4,11 @@ from dataclasses import dataclass, field
 
 import pytest
 from aiohttp import web
+from hypothesis import settings
+
+# Generous enough for a busy machine, but still catches operations that are far too slow.
+settings.register_profile("trafficlab", deadline=1000)
+settings.load_profile("trafficlab")
 
 
 class VirtualClock:

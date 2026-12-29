@@ -1,5 +1,6 @@
 import math
 import random
+import time
 
 from hypothesis import given
 from hypothesis import strategies as st
@@ -48,6 +49,30 @@ def test_statistics_stay_ordered_for_any_input(values: list[float]) -> None:
     assert ordered == sorted(ordered)
     assert summary["min_ms"] <= summary["mean_ms"] <= summary["max_ms"]
     assert sum(int(b["count"] or 0) for b in filled(values).buckets()) == len(values)
+
+
+def test_closing_an_interval_does_not_stall_the_event_loop() -> None:
+    """Regression: allocating and querying dense histograms blocked it for 8 ms a second."""
+    recorder = Recorder(endpoints=1, measure_from=0)
+    timings = []
+    for second in range(1, 21):
+        for index in range(2_000):
+            started = second - 1 + index / 2_000
+            job = Job(0, started, started)
+            finished = started + 0.01 + index / 50_000
+            recorder.record(Outcome(job, Origin.SERVER, started, finished, 200, success=True))
+        before = time.perf_counter()
+        recorder.tick(second, 0, 0)
+        timings.append(time.perf_counter() - before)
+
+    assert sorted(timings)[len(timings) // 2] < 0.002
+
+
+def test_bucket_count_is_bounded() -> None:
+    rng = random.Random(1)
+    histogram = filled([10 ** rng.uniform(-6, 3.5) for _ in range(200_000)])
+
+    assert len(histogram._counts) <= 24_000
 
 
 def test_low_sample_percentiles_are_flagged() -> None:

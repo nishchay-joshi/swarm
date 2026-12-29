@@ -12,6 +12,7 @@ from functools import partial
 
 from trafficlab.config.models import ArrivalProcess
 from trafficlab.engine.scheduler import arrival_offsets
+from trafficlab.metrics import LatencyHistogram
 from trafficlab.workloads import Segment
 
 OPERATIONS = 200_000
@@ -29,6 +30,16 @@ def main() -> None:
     for process in ArrivalProcess:
         run = partial(lambda p: sum(arrival_offsets(segments, p, random.Random(1))), process)
         measure(f"schedule arrival ({process})", run)
+    rng = random.Random(1)
+    values = [rng.lognormvariate(-4, 1) for _ in range(OPERATIONS)]
+    histogram = LatencyHistogram()
+
+    def record_all() -> None:
+        for value in values:
+            histogram.record(value)
+
+    measure("record latency", record_all)
+    measure("query 5 percentiles", lambda: [histogram.summary() for _ in range(20)], 20)
 
 
 if __name__ == "__main__":

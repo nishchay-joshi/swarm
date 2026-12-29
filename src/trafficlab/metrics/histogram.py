@@ -1,20 +1,29 @@
-"""HDR histogram of durations: 1 µs to 1 hour at 3 significant figures."""
+"""High dynamic range histogram of durations: 1 µs to 1 hour at 3 significant figures."""
 
 from bisect import bisect_left
+from collections import Counter
+from collections.abc import Iterator
 from typing import Any
-
-from hdrh.histogram import HdrHistogram
 
 PERCENTILES = (50.0, 90.0, 95.0, 99.0, 99.9)
 # A percentile is flagged unreliable with fewer than this many samples above it.
 _MIN_TAIL_SAMPLES = 10
 _MAX_US = 3_600_000_000
+# Values keep their top 11 bits, so a bucket is at most 1/1024 of its value wide.
+_KEPT_BITS = 11
 BUCKET_BOUNDS_MS = tuple(m * 10.0**e for e in range(-1, 5) for m in (1, 2, 5))
 
 
 class LatencyHistogram:
+    """Uses the HDR bucket layout but stores only occupied buckets.
+
+    An empty histogram is therefore almost free. That matters because one is created every
+    second while requests are in flight, and any pause of the event loop looks like latency.
+    There are at most about 24,000 buckets, however many values are recorded.
+    """
+
     def __init__(self) -> None:
-        self._histogram = HdrHistogram(1, _MAX_US, 3)
+        self._counts: Counter[int] = Counter()  # smallest value of a bucket -> count
         self.count = 0
         self._total_us = 0
         self._min_us = _MAX_US
@@ -22,24 +31,45 @@ class LatencyHistogram:
 
     def record(self, seconds: float) -> None:
         value = min(_MAX_US, max(0, round(seconds * 1e6)))
-        self._histogram.record_value(value)
+        shift = max(0, value.bit_length() - _KEPT_BITS)
+        self._counts[value >> shift << shift] += 1
         self.count += 1
         self._total_us += value
-        self._min_us = min(self._min_us, value)
-        self._max_us = max(self._max_us, value)
+        if value < self._min_us:
+            self._min_us = value
+        if value > self._max_us:
+            self._max_us = value
 
     def merge(self, other: "LatencyHistogram") -> None:
-        self._histogram.add(other._histogram)
+        self._counts.update(other._counts)
         self.count += other.count
         self._total_us += other._total_us
         self._min_us = min(self._min_us, other._min_us)
         self._max_us = max(self._max_us, other._max_us)
 
-    def percentile_ms(self, percentile: float) -> float | None:
+    def percentiles_ms(self, percentiles: tuple[float, ...]) -> list[float | None]:
+        """Values for percentiles given in ascending order, in one pass."""
         if not self.count:
-            return None
-        value = self._histogram.get_value_at_percentile(percentile)
-        return float(min(value, self._max_us)) / 1000
+            return [None] * len(percentiles)
+        results: list[float | None] = []
+        buckets = self._upper_bounds()
+        value, seen = next(buckets)
+        for percentile in percentiles:
+            rank = max(1, percentile / 100 * self.count - 1e-6)
+            while seen < rank:
+                value, count = next(buckets)
+                seen += count
+            results.append(value / 1000)
+        return results
+
+    def percentile_ms(self, percentile: float) -> float | None:
+        return self.percentiles_ms((percentile,))[0]
+
+    def _upper_bounds(self) -> Iterator[tuple[int, int]]:
+        """Occupied buckets in order, as (largest value, count)."""
+        for low, count in sorted(self._counts.items()):
+            width = 1 << max(0, low.bit_length() - _KEPT_BITS)
+            yield min(low + width - 1, self._max_us), count
 
     def is_reliable(self, percentile: float) -> bool:
         return self.count * (100 - percentile) / 100 >= _MIN_TAIL_SAMPLES - 1e-6
@@ -53,8 +83,8 @@ class LatencyHistogram:
             "min_ms": None if empty else self._min_us / 1000,
             "max_ms": None if empty else self._max_us / 1000,
         }
-        for p in PERCENTILES:
-            result[f"p{p:g}_ms"] = self.percentile_ms(p)
+        for p, value in zip(PERCENTILES, self.percentiles_ms(PERCENTILES), strict=True):
+            result[f"p{p:g}_ms"] = value
         result["low_sample_percentiles"] = [
             f"p{p:g}" for p in PERCENTILES if not self.is_reliable(p)
         ]
@@ -63,8 +93,7 @@ class LatencyHistogram:
     def buckets(self) -> list[dict[str, float | int | None]]:
         """Counts per 1-2-5 latency band; ``le_ms`` None is the overflow band."""
         counts = [0] * (len(BUCKET_BOUNDS_MS) + 1)
-        for item in self._histogram.get_recorded_iterator():
-            value_ms = item.value_iterated_to / 1000
-            counts[bisect_left(BUCKET_BOUNDS_MS, value_ms)] += item.count_added_in_this_iter_step
+        for value_us, count in self._upper_bounds():
+            counts[bisect_left(BUCKET_BOUNDS_MS, value_us / 1000)] += count
         bounds: list[float | None] = [*BUCKET_BOUNDS_MS, None]
         return [{"le_ms": b, "count": c} for b, c in zip(bounds, counts, strict=True) if c]
