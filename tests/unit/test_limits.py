@@ -70,7 +70,7 @@ def test_invalid_limits_are_rejected(rate: float, burst: int) -> None:
 
 async def test_leaky_bucket_delivers_its_rate_on_a_real_clock() -> None:
     """Regression: late timers cost 40% of the rate at 1000/s, as spacing forbids catching up."""
-    clock = MonotonicClock()
+    clock = MonotonicClock(timer_slack_s=0.002)
     gate = RateGate(Gcra(rate_rps=1000, burst=1), clock)
     sent: list[float] = []
     while len(sent) < 500:

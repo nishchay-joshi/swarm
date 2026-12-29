@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from trafficlab.config.models import Config
-from trafficlab.engine.clock import Clock, MonotonicClock
+from trafficlab.engine.clock import Clock, MonotonicClock, fine_timers
 from trafficlab.engine.executor import Executor
 from trafficlab.engine.handler import transport_handler
 from trafficlab.engine.safety import build_limiter
@@ -48,10 +48,20 @@ async def run_test(
     *,
     stop: asyncio.Event,
     force: asyncio.Event,
-    clock: Clock | None = None,
     transport_factory: TransportFactory = AiohttpTransport,
 ) -> RunResult:
-    clock = clock or MonotonicClock()
+    with fine_timers() as slack_s:
+        return await _run(config, requests, stop, force, MonotonicClock(slack_s), transport_factory)
+
+
+async def _run(
+    config: Config,
+    requests: Sequence[Request],
+    stop: asyncio.Event,
+    force: asyncio.Event,
+    clock: Clock,
+    transport_factory: TransportFactory,
+) -> RunResult:
     seed = config.workload.seed
     if seed is None:
         seed = secrets.randbits(32)

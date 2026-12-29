@@ -349,6 +349,13 @@ included. All other latency figures have a request's own injected delay subtract
 One effect can't be separated: delayed and timed-out requests occupy workers, so other requests may
 wait longer. Compare `queue_wait` with a run without injection if that matters.
 
+### On Windows
+
+- Python 3.13 or newer gives steadier pacing. TrafficLab asks Windows for 1 ms timers during a run, but
+  asyncio in Python 3.12 still reads a clock that only moves every 15.6 ms.
+- Windows retries for about 2 s before it reports a refused connection. With a `timeout_s` of 2 or
+  less, a backend that is down shows up as timeouts rather than as `connect` errors.
+
 ### Load
 
 `load` shows how full the client was, averaged over time across the measured window. Warmup and the
@@ -524,3 +531,15 @@ thousands of users cost little. A user becomes due again when their request has 
 The safety ceiling is enforced by a token bucket while the test runs, and remote targets always ask for
 confirmation. Job creation moved from the runner to `engine/source.py`.
 Tests: `tests/integration/test_virtual_users.py`.
+
+### Windows fixes
+
+Found by running the tests and benchmarks on Windows 11 with Python 3.14.
+
+- Timers fired up to 15.6 ms late, so a steady 500 requests per second left in clumps of about 8.
+  `fine_timers` in `engine/clock.py` now requests 1 ms timers for the length of a run.
+  Test: `tests/unit/test_clock.py`.
+- The benchmark reported 0% server CPU because a Windows virtual environment starts Python through a
+  launcher, and the launcher was being measured. The server now reports its own process id.
+- Two tests assumed Linux behaviour: how quickly a refused connection is reported, and how often the
+  queue is completely full.

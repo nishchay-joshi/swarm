@@ -1,6 +1,7 @@
 """Minimal keep-alive HTTP server for GET benchmarks: ``server.py PORT [DELAY_MS]``."""
 
 import asyncio
+import os
 import sys
 
 RESPONSE = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: text/plain\r\n\r\nok"
@@ -34,7 +35,8 @@ async def main(port: int, delay_s: float) -> None:
     server = await asyncio.get_running_loop().create_server(
         lambda: Responder(delay_s), "127.0.0.1", port, backlog=4096
     )
-    print("ready", flush=True)
+    # The parent needs this pid: in a Windows venv it only knows the pid of a launcher.
+    print(f"ready {os.getpid()}", flush=True)
     await server.serve_forever()
 
 

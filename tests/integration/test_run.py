@@ -108,7 +108,10 @@ async def test_each_overload_policy_at_twice_capacity(server: Server, policy: st
     assert load["admitted_peak"] == load["max_in_flight"] == 15
     assert load["in_flight_peak"] == 5
     assert load["queue_peak"] >= 10
-    assert load["saturated_fraction"] > 0.4
+    # The queue stays mostly full. (The time spent *completely* full is no use here: it depends
+    # on how closely arrivals follow completions, so on the timer resolution.)
+    assert load["queue_mean"] > 5
+    assert load["saturated_fraction"] > 0.01
     assert any("full" in warning for warning in report["warnings"])
     if policy == "block":
         # Nothing is lost while the test runs; the excess shows up as scheduler lag.

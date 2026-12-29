@@ -1,8 +1,15 @@
 """Injectable time source, so scheduling can be tested without real waiting."""
 
 import asyncio
+import ctypes
+import logging
+import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Protocol
+
+_log = logging.getLogger(__name__)
 
 
 class Clock(Protocol):
@@ -13,12 +20,37 @@ class Clock(Protocol):
     async def sleep_until_precisely(self, deadline: float) -> None: ...
 
 
-# Timers can fire this late: about 1 ms on Linux and one 15.6 ms tick on Windows.
-_TIMER_SLACK_S = max(0.002, time.get_clock_info("monotonic").resolution)
+# How late a timer may fire.
+_FINE_SLACK_S = 0.002
+_COARSE_SLACK_S = 0.016  # one default Windows tick
+
+
+@contextmanager
+def fine_timers() -> Iterator[float]:
+    """Ask Windows for 1 ms timers instead of 15.6 ms ones; yield the slack to allow for.
+
+    Without this a steady rate leaves in clumps, once per tick. Other systems already have
+    fine timers. The request is undone on exit, because it costs battery life.
+    """
+    if sys.platform != "win32":
+        yield _FINE_SLACK_S
+        return
+    winmm = ctypes.WinDLL("winmm")
+    if winmm.timeBeginPeriod(1) != 0:
+        _log.warning("windows_fine_timers_unavailable expect up to 16 ms of scheduler lag")
+        yield _COARSE_SLACK_S
+        return
+    try:
+        yield _FINE_SLACK_S
+    finally:
+        winmm.timeEndPeriod(1)
 
 
 class MonotonicClock:
     """``perf_counter`` based: ``loop.time()`` is too coarse on Windows for latency."""
+
+    def __init__(self, timer_slack_s: float = _COARSE_SLACK_S) -> None:
+        self._timer_slack_s = timer_slack_s
 
     def now(self) -> float:
         return time.perf_counter()
@@ -30,6 +62,6 @@ class MonotonicClock:
 
     async def sleep_until_precisely(self, deadline: float) -> None:
         """Poll for the last stretch. Costs CPU time, but other tasks still run meanwhile."""
-        await self.sleep_until(deadline - _TIMER_SLACK_S)
+        await self.sleep_until(deadline - self._timer_slack_s)
         while time.perf_counter() < deadline:  # noqa: ASYNC110
             await asyncio.sleep(0)

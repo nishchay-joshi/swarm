@@ -168,7 +168,7 @@ async def sample(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def drive(args: argparse.Namespace) -> None:
-    server = None
+    server = watched = None
     if args.layer not in NO_NETWORK:
         delay = str(DELAY_MS if args.layer == "delayed" else 0)
         server = subprocess.Popen(
@@ -176,8 +176,10 @@ def drive(args: argparse.Namespace) -> None:
             stdout=subprocess.PIPE,
         )
         assert server.stdout is not None
-        if server.stdout.readline().strip() != b"ready":
+        word, _, pid = server.stdout.readline().decode().strip().partition(" ")
+        if word != "ready":
             raise SystemExit("benchmark server did not start")
+        watched = psutil.Process(int(pid))
     print(
         f"layer={args.layer} python={platform.python_version()} os={platform.platform()} "
         f"cpus={os.cpu_count()} duration={args.duration}s warmup=1s repeats={args.repeats}"
@@ -193,7 +195,6 @@ def drive(args: argparse.Namespace) -> None:
                 continue
             samples, server_cpu = [], []
             for _ in range(args.repeats):
-                watched = psutil.Process(server.pid) if server else None
                 before = sum(watched.cpu_times()[:2]) if watched else 0.0
                 started = time.perf_counter()
                 command = [sys.executable, __file__, args.layer, "--duration", str(args.duration)]
@@ -214,8 +215,8 @@ def drive(args: argparse.Namespace) -> None:
                 flush=True,
             )
     finally:
-        if server:
-            server.terminate()
+        if server and watched:
+            watched.terminate()
             server.wait()
 
 

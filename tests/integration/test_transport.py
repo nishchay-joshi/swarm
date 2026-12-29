@@ -70,7 +70,8 @@ async def test_timeout_is_classified(server: Server) -> None:
 async def test_refused_connection_is_classified() -> None:
     async with AiohttpTransport(1) as transport:
         with pytest.raises(TransportError) as caught:
-            await transport.send(Request("GET", "http://127.0.0.1:1/", 2.0))
+            # Windows retries for about 2 s before it reports a refused connection.
+            await transport.send(Request("GET", "http://127.0.0.1:1/", 15.0))
 
     assert caught.value.kind == "connect"
 
