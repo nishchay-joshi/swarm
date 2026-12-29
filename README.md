@@ -5,7 +5,8 @@ what happens to your backend when real-world traffic hits it?
 
 **Status:** early development. Constant-rate tests (uniform or Poisson arrivals) work and
 write a JSON report. Other traffic patterns, rate limiters and failure injection are not built yet.
-See [docs/architecture.md](docs/architecture.md) for the design and feature plan.
+Start with [docs/workflow.md](docs/workflow.md), the full documentation. The design and its reasons
+are in [docs/architecture.md](docs/architecture.md).
 
 Use it only against systems you own or are explicitly authorised to test.
 

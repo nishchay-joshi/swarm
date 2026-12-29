@@ -1,0 +1,299 @@
+# TrafficLab workflow
+
+This is the documentation for the whole project: what TrafficLab does, how a run flows through
+the code, how to configure and extend it, and what each feature added. It is updated in the same
+commit as every feature. For the reasoning behind the design, see
+[architecture.md](architecture.md). For performance figures, see [benchmarks.md](benchmarks.md).
+
+**Contents**
+
+1. [Status](#1-status)
+2. [Using it](#2-using-it)
+3. [How a run works](#3-how-a-run-works)
+4. [Repository map](#4-repository-map)
+5. [Configuration reference](#5-configuration-reference)
+6. [Reading the results](#6-reading-the-results)
+7. [Development workflow](#7-development-workflow)
+8. [Extending it](#8-extending-it)
+9. [Feature log](#9-feature-log)
+
+## 1. Status
+
+| Feature | State |
+|---|---|
+| F1 Project scaffold | Done |
+| F2 Configuration | Done |
+| F3 Scheduler (uniform and Poisson arrivals) | Done |
+| F4 Weighted endpoints | Done |
+| F5 HTTP transport | Done |
+| F6 Executor and overload policies | Done |
+| F7 Statistics | Done |
+| F8 `run` command and JSON report | Done |
+| F9 Generator benchmarks | Done on Linux, Windows not measured |
+| F10 Ramp-up and ramp-down | Planned |
+| F11 Spike and bursty | Planned |
+| F12 Custom schedules | Planned |
+| F13 Token bucket | Planned |
+| F14 Leaky bucket | Planned |
+| F15 Queue metrics | Planned |
+| F16 Failure injection | Planned |
+| F17 Virtual users | Planned |
+| F18 Live dashboard | Planned |
+| F19 CSV export and `report` command | Planned |
+| F20 HTML report | Planned |
+| F21 `benchmark` command | Planned |
+| F22 Soak test | Planned |
+
+## 2. Using it
+
+Only test systems you own or are authorised to test.
+
+1. Install it as described in the [README](../README.md).
+2. Copy `configs/example.yaml` and set `target.base_url` and the endpoints.
+3. Run it:
+
+   ```bash
+   trafficlab run my-workload.yaml
+   ```
+
+4. Read the summary in the terminal, or the full report in `results.json`.
+
+| Option | Effect |
+|---|---|
+| `--duration`, `--rate`, `--concurrency`, `--seed` | Replace the value in the file |
+| `--output`, `-o` | Where to write the JSON report (default `results.json`) |
+| `--yes`, `-y` | Skip the confirmation, for CI |
+| `--verbose`, `-v` | Log progress |
+
+Ctrl+C stops sending new requests, waits for those in flight and still writes the report. A
+second Ctrl+C cancels the remaining requests. Exit codes: 0 finished, 1 declined at the
+confirmation, 2 configuration or file error, 130 interrupted.
+
+## 3. How a run works
+
+```
+workload.yaml
+  -> config/loader.py       parse safely, apply overrides, validate
+  -> engine/requests.py     expand ${ENV_VARS}, build one Request per endpoint
+  -> engine/safety.py       confirm if the target is remote and the run is large
+  -> engine/runner.py       wire everything below together
+       workloads/           what rate is wanted, and which endpoint
+       engine/scheduler.py  turn the rate into send times
+       engine/executor.py   bounded queue, overload policy, worker pool
+       engine/handler.py    send one request and describe the outcome
+       transport/           the HTTP client
+       metrics/recorder.py  histograms, counters, timeline
+  -> reporting/             JSON report and terminal summary
+```
+
+The two objects that travel through the engine are in `models/outcome.py`:
+
+- **`Job`**: a request that is due. It has the endpoint, the *intended* send time and the time the
+  scheduler actually released it.
+- **`Outcome`**: what happened to a job. Every job produces exactly one, including jobs that were
+  dropped or cancelled.
+
+Step by step:
+
+1. The rate is described as **segments**, each with a duration, start rate and end rate. Warmup is
+   an extra segment in front.
+2. `arrival_offsets` turns segments into send times by following the integral of the rate.
+   Uniform arrivals fall exactly one request apart. Poisson arrivals are randomly spaced around
+   the same average.
+3. `pace` waits for each send time and releases the job. If it is behind, it releases overdue
+   jobs back to back and never skips one. It does not look at responses: this is an *open loop*.
+4. The executor admits the job if fewer than `max_in_flight` are unfinished. Otherwise the
+   overload policy decides.
+5. One of `concurrency` workers takes the job and sends it. Workers are created once, so load
+   never increases the number of tasks.
+6. The outcome goes to the recorder, which updates counters and histograms. Once a second it
+   closes a timeline row.
+7. At the end the executor drains what is in flight. Anything unfinished after the longest
+   request timeout plus one second is cancelled and counted.
+
+## 4. Repository map
+
+| Path | Purpose |
+|---|---|
+| `src/trafficlab/cli.py`, `commands/` | Command line; one module per subcommand |
+| `src/trafficlab/config/` | Configuration models, YAML loader, secret expansion and redaction |
+| `src/trafficlab/workloads/` | Rate segments and weighted endpoint selection |
+| `src/trafficlab/engine/` | Clock, scheduler, executor, request handler, runner, safety checks |
+| `src/trafficlab/transport/` | `Transport` protocol, aiohttp implementation, `Server-Timing` parser |
+| `src/trafficlab/models/` | `Job`, `Outcome` and `Origin` |
+| `src/trafficlab/metrics/` | Latency histogram and recorder |
+| `src/trafficlab/reporting/` | JSON report and terminal summary |
+| `src/trafficlab/errors.py` | Errors shown to the user |
+| `configs/` | Example workload files |
+| `tests/unit/`, `tests/integration/` | Tests; integration tests start a real local server |
+| `benchmarks/` | Benchmarks of TrafficLab itself |
+| `docs/` | This file, the architecture and benchmark results |
+
+## 5. Configuration reference
+
+Unknown keys, duplicate keys and invalid values are rejected with the name of the field. Only
+`target.base_url` and one endpoint `path` are required.
+
+### `target`
+
+| Field | Default | Meaning |
+|---|---|---|
+| `base_url` | required | `http://` or `https://` URL, without credentials or query |
+| `headers` | none | Sent with every request |
+
+### `test`
+
+| Field | Default | Meaning |
+|---|---|---|
+| `duration_s` | 30 | Measured time |
+| `warmup_s` | 0 | Extra time before measurement, at the starting rate, not in the statistics |
+| `rate_rps` | 10 | Requests per second |
+| `concurrency` | 50 | Requests on the wire at once, and connection pool size |
+| `max_in_flight` | 2 x concurrency | On the wire plus queued |
+| `timeout_s` | 10 | Per request, from sending to the last byte |
+
+### `workload`
+
+| Field | Default | Meaning |
+|---|---|---|
+| `profile` | `{type: constant}` | How the rate changes over time |
+| `arrivals` | `uniform` | `uniform` (evenly spaced) or `poisson` (random spacing) |
+| `seed` | random | Repeats the same schedule; the seed used is always in the report |
+| `endpoints` | required | One or more, see below |
+
+Each endpoint has `path` (required), `method` (`GET`), `weight` (1), `headers`, `query`, `body`
+(sent as JSON), `timeout_s`, `expected_status` (a list; default any 2xx or 3xx) and
+`secret_fields`.
+
+### `queue`
+
+`overload` decides what happens when `max_in_flight` is reached:
+
+| Value | Effect |
+|---|---|
+| `drop_new` (default) | Discard the new request |
+| `drop_oldest` | Discard the request that has waited longest |
+| `block` | Pause scheduling; the delay shows up as scheduler lag |
+
+### `safety`
+
+`max_rate_rps` (1000) and `max_duration_s` (3600, warmup included). A run above them is rejected.
+
+### Secrets
+
+Write `${API_TOKEN}` in a header, query or body and set the environment variable. Reports keep the
+reference, not the value. Values under names such as `Authorization` or `password` are redacted;
+list any other secret query or body keys in `secret_fields`.
+
+## 6. Reading the results
+
+### Counts
+
+`offered = successful + failed + dropped + cancelled`.
+
+| Field | Meaning |
+|---|---|
+| `offered` | Requests the workload called for, excluding warmup |
+| `failed` | `unexpected_status + transport_errors + timeouts` |
+| `completed` | `successful + failed`; `error_rate` and `timeout_rate` are shares of this |
+| `dropped` | Discarded by the overload policy, never sent |
+| `cancelled` | Unfinished at shutdown |
+
+### Latency
+
+| Section | Measures |
+|---|---|
+| `response` | Intended send time to last byte. **The main figure**, because it includes waiting |
+| `service_time` | Actual send to last byte |
+| `queue_wait` | Release to actual send |
+| `scheduler_lag` | Intended send time to release. High values mean the generator was the bottleneck |
+| `server_reported` | The server's own `Server-Timing` value, if it sends one |
+
+Timeouts are included in `response`. Fast connection failures are not, because they would make the
+backend look quicker than it is. `low_sample_percentiles` lists percentiles with fewer than 10
+samples above them; don't rely on those.
+
+### Other sections
+
+`timeline` has one row per second, `latency_histogram` has counts per latency band, `endpoints`
+repeats the figures per endpoint, and `warnings` explains anything that makes the result less
+trustworthy. `config`, `seed` and `environment` hold what is needed to repeat the run.
+
+## 7. Development workflow
+
+```bash
+python -m pip install -e ".[dev]"
+pytest
+ruff check .
+ruff format --check .
+mypy
+```
+
+For every feature: implement it, test it, run all four checks, update this file, then make one
+commit. For every bug: write a test that fails, fix the bug, keep the test.
+
+- Pure logic is tested with property tests (Hypothesis) and a virtual clock.
+- Anything that touches HTTP is tested against a local server in `tests/conftest.py`.
+- `benchmarks/micro.py` times single operations. `benchmarks/generator.py` measures whole runs in
+  three layers: `null`, `loopback` and `delayed`.
+
+## 8. Extending it
+
+- **A different HTTP client**: implement `Transport.send` from `transport/base.py`, raise
+  `TransportError` for failures, and pass it to `run_test` as `transport_factory`.
+
+## 9. Feature log
+
+### F1 Project scaffold
+
+Packaging in `pyproject.toml`, the `trafficlab` command with `--version`, and the pytest, Ruff and
+mypy setup.
+
+### F2 Configuration
+
+Pydantic models in `config/models.py` and a loader in `config/loader.py`. YAML is loaded with a safe
+loader that also rejects duplicate keys, so a workload file cannot run code. Error messages name the
+field but never repeat its value, which might be a secret.
+Tests: `tests/unit/test_config.py`.
+
+### F3 Scheduler
+
+`workloads/profiles.py` describes the rate as linear segments. `engine/scheduler.py` turns them into
+send times and paces them. `engine/clock.py` lets tests replace real time.
+Tests: `tests/unit/test_scheduler.py`.
+
+### F4 Weighted endpoints
+
+`workloads/selector.py` picks endpoints in proportion to their weights, from its own seeded random
+generator. Tests: `tests/unit/test_selector.py`.
+
+### F5 HTTP transport
+
+`transport/aiohttp_transport.py` sends requests over pooled connections and classifies errors.
+Redirects are not followed, cookies are not shared, and aiohttp's silent retry of dropped connections
+is switched off because it would hide backend failures. `config/secrets.py` expands and redacts
+secrets. Tests: `tests/integration/test_transport.py`, `tests/unit/test_secrets.py`.
+
+### F6 Executor
+
+`engine/executor.py` runs a fixed worker pool behind a bounded queue, applies the overload policy and
+drains on shutdown. Bug found and fixed: queue depth counted the internal markers that stop workers.
+Tests: `tests/unit/test_executor.py`.
+
+### F7 Statistics
+
+`metrics/histogram.py` wraps an HDR histogram (1 µs to 1 hour, 3 significant figures).
+`metrics/recorder.py` keeps totals, per-endpoint figures and a one-second timeline, so memory does not
+grow with the number of requests. Tests: `tests/unit/test_metrics.py`.
+
+### F8 Run command and JSON report
+
+`engine/runner.py` wires a run together, `commands/run.py` handles the terminal and Ctrl+C,
+`engine/safety.py` decides when to ask for confirmation, and `reporting/` writes the results.
+Tests: `tests/integration/test_run.py`.
+
+### F9 Generator benchmarks
+
+`benchmarks/` measures the generator itself. Results are in [benchmarks.md](benchmarks.md). Bug found
+and fixed: the scheduler released too few overdue requests per event-loop turn and fell seconds behind
+under overload.
