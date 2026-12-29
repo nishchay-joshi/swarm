@@ -14,6 +14,7 @@ from trafficlab.engine.clock import Clock, MonotonicClock
 from trafficlab.engine.executor import Executor
 from trafficlab.engine.handler import transport_handler
 from trafficlab.engine.scheduler import arrival_offsets, pace
+from trafficlab.limits import RateGate
 from trafficlab.metrics import Recorder
 from trafficlab.models import Job
 from trafficlab.transport.aiohttp_transport import AiohttpTransport
@@ -78,6 +79,7 @@ async def run_test(
             concurrency=config.test.concurrency,
             max_in_flight=config.test.effective_max_in_flight,
             policy=config.queue.overload,
+            gate=RateGate(config.rate_limiter.build(), clock) if config.rate_limiter else None,
         )
 
         async def tick() -> None:

@@ -33,7 +33,7 @@ commit as every feature. For the reasoning behind the design, see
 | F10 Ramp-up and ramp-down | Done |
 | F11 Spike and bursty | Done |
 | F12 Custom schedules | Done |
-| F13 Token bucket | Planned |
+| F13 Token bucket | Done |
 | F14 Leaky bucket | Planned |
 | F15 Queue metrics | Planned |
 | F16 Failure injection | Planned |
@@ -80,6 +80,7 @@ workload.yaml
        workloads/           what rate is wanted, and which endpoint
        engine/scheduler.py  turn the rate into send times
        engine/executor.py   bounded queue, overload policy, worker pool
+       limits/              hold requests back to a maximum rate
        engine/handler.py    send one request and describe the outcome
        transport/           the HTTP client
        metrics/recorder.py  histograms, counters, timeline
@@ -104,7 +105,8 @@ Step by step:
    jobs back to back and never skips one. It does not look at responses: this is an *open loop*.
 4. The executor admits the job if fewer than `max_in_flight` are unfinished. Otherwise the
    overload policy decides.
-5. One of `concurrency` workers takes the job and sends it. Workers are created once, so load
+5. If a rate limiter is configured, the next job leaves the queue only when the limiter allows it.
+   One of `concurrency` workers takes the job and sends it. Workers are created once, so load
    never increases the number of tasks.
 6. The outcome goes to the recorder, which updates counters and histograms. Once a second it
    closes a timeline row.
@@ -119,6 +121,7 @@ Step by step:
 | `src/trafficlab/config/` | Configuration models, YAML loader, secret expansion and redaction |
 | `src/trafficlab/workloads/` | Rate segments and weighted endpoint selection |
 | `src/trafficlab/engine/` | Clock, scheduler, executor, request handler, runner, safety checks |
+| `src/trafficlab/limits/` | Rate limiter settings, algorithm and the gate that waits for it |
 | `src/trafficlab/transport/` | `Transport` protocol, aiohttp implementation, `Server-Timing` parser |
 | `src/trafficlab/models/` | `Job`, `Outcome` and `Origin` |
 | `src/trafficlab/metrics/` | Latency histogram and recorder |
@@ -209,6 +212,23 @@ a ramp from 0 has a silent warmup.
 | `drop_new` (default) | Discard the new request |
 | `drop_oldest` | Discard the request that has waited longest |
 | `block` | Pause scheduling; the delay shows up as scheduler lag |
+
+### `rate_limiter`
+
+Off by default. Limits how fast requests leave the queue, whatever rate the workload asks for. Use
+it to model a client or gateway with a rate limit, and to see how backpressure affects latency.
+
+| `algorithm` | Behaviour | Fields |
+|---|---|---|
+| `token_bucket` | Lets a burst of `capacity` through, then `refill_rps` on average | `capacity`, `refill_rps` |
+
+```yaml
+rate_limiter: {algorithm: token_bucket, capacity: 100, refill_rps: 300}
+```
+
+Requests held back by the limiter stay in the queue: they add to `queue_wait`, count towards
+`max_in_flight` and can be dropped. The limiter also applies during warmup, and to the drain at the
+end, so a long queue may be cancelled before it empties.
 
 ### `safety`
 
@@ -361,3 +381,11 @@ scales.
 A schedule made of points joined by straight lines. Points are multipliers of `rate_rps` rather than
 absolute rates, so `--rate` still does something sensible and there is never a second, conflicting
 rate in the file. Tests: `tests/unit/test_profiles.py`.
+
+### F13 Token bucket
+
+`limits/gcra.py` implements the bucket with the generic cell rate algorithm, which stores one
+timestamp instead of a token count. `limits/gate.py` waits for it. The executor checks the gate
+*before* taking a job off the queue, so waiting requests are still counted as queued and can still be
+dropped. Tests: `tests/unit/test_limits.py`, including a property test that no time window ever
+exceeds `capacity + rate x time`.

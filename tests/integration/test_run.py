@@ -18,7 +18,13 @@ from trafficlab.engine.safety import needs_confirmation
 from trafficlab.reporting import build_report
 
 
-def make_config(url: str, endpoints: list[dict[str, Any]], **test: Any) -> Config:
+def make_config(
+    url: str,
+    endpoints: list[dict[str, Any]],
+    *,
+    rate_limiter: dict[str, Any] | None = None,
+    **test: Any,
+) -> Config:
     settings = {"duration_s": 1, "rate_rps": 100, "concurrency": 5, **test}
     return parse_config(
         json.dumps(
@@ -26,6 +32,7 @@ def make_config(url: str, endpoints: list[dict[str, Any]], **test: Any) -> Confi
                 "target": {"base_url": url},
                 "test": settings,
                 "workload": {"seed": 1, "endpoints": endpoints},
+                "rate_limiter": rate_limiter,
             }
         )
     )
@@ -76,6 +83,23 @@ async def test_slow_backend_shows_queueing_drops_and_respects_concurrency(server
     # Latency counts from the intended send time, so it includes the wait in the queue.
     assert report["latency"]["response"]["max_ms"] > 900
     assert report["latency"]["service_time"]["max_ms"] < 900
+
+
+async def test_token_bucket_limits_what_reaches_the_server(server: Server) -> None:
+    config = make_config(
+        server.url,
+        [{"path": "/a"}],
+        rate_rps=200,
+        max_in_flight=1000,
+        rate_limiter={"algorithm": "token_bucket", "capacity": 10, "refill_rps": 50},
+    )
+
+    report = await execute(config)
+
+    # 200 requests at 50/s after a burst of 10 need at least 3.8 s.
+    assert len(server.seen) == 200
+    assert report["latency"]["queue_wait"]["max_ms"] > 2500
+    assert report["latency"]["service_time"]["p50_ms"] < 500
 
 
 async def test_timeouts_are_counted(server: Server) -> None:

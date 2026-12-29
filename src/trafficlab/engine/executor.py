@@ -5,6 +5,7 @@ from collections.abc import AsyncIterable, Callable
 
 from trafficlab.config.models import OverloadPolicy
 from trafficlab.engine.handler import Handler
+from trafficlab.limits.gate import RateGate
 from trafficlab.models import Job, Origin, Outcome
 
 
@@ -19,6 +20,7 @@ class Executor:
         concurrency: int,
         max_in_flight: int,
         policy: OverloadPolicy,
+        gate: RateGate | None = None,
     ) -> None:
         if not 1 <= concurrency <= max_in_flight:
             raise ValueError("require 1 <= concurrency <= max_in_flight")
@@ -27,6 +29,8 @@ class Executor:
         self._concurrency = concurrency
         self._max_in_flight = max_in_flight
         self._policy = policy
+        self._gate = gate
+        self._gate_turn = asyncio.Lock()
         # Bounded by the admission check below; None tells a worker to exit.
         self._queue: asyncio.Queue[Job | None] = asyncio.Queue()
         self._busy = 0
@@ -107,8 +111,20 @@ class Executor:
         self._queue.put_nowait(job)
         self._waiting += 1
 
+    async def _next(self) -> Job | None:
+        if self._gate is None:
+            return await self._queue.get()
+        # One worker at a time waits for the limiter. The job stays in the queue meanwhile,
+        # so it still counts as queued and drop_oldest can still discard it.
+        async with self._gate_turn:
+            await self._gate.ready()
+            job = await self._queue.get()
+            if job is not None:
+                self._gate.consume()
+            return job
+
     async def _work(self) -> None:
-        while (job := await self._queue.get()) is not None:
+        while (job := await self._next()) is not None:
             self._waiting -= 1
             self._busy += 1
             try:

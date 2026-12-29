@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 
 from pydantic import Field, JsonValue, field_validator, model_validator
 
+from trafficlab.limits.config import RateLimiter
 from trafficlab.models.strict import NonNegativeFloat, PositiveFloat, StrictModel
 from trafficlab.workloads import ConstantProfile, Profile, Segment
 
@@ -114,6 +115,7 @@ class Config(StrictModel):
     test: TestConfig = Field(default_factory=TestConfig)
     workload: WorkloadConfig
     queue: QueueConfig = Field(default_factory=QueueConfig)
+    rate_limiter: RateLimiter | None = None
     safety: SafetyConfig = Field(default_factory=SafetyConfig)
 
     @model_validator(mode="after")
