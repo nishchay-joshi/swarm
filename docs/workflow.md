@@ -38,7 +38,7 @@ commit as every feature. For the reasoning behind the design, see
 | F15 Queue metrics | Done |
 | F16 Failure injection | Done |
 | F17 Virtual users | Done |
-| F18 Live dashboard | Planned |
+| F18 Live dashboard | Done |
 | F19 CSV export and `report` command | Planned |
 | F20 HTML report | Planned |
 | F21 `benchmark` command | Planned |
@@ -63,7 +63,11 @@ Only test systems you own or are authorised to test.
 | `--duration`, `--rate`, `--concurrency`, `--seed` | Replace the value in the file |
 | `--output`, `-o` | Where to write the JSON report (default `results.json`) |
 | `--yes`, `-y` | Skip the confirmation, for CI |
+| `--no-live` | Don't show the live view. It is also off when the output is not a terminal |
 | `--verbose`, `-v` | Log progress |
+
+While a test runs, a live view shows throughput, latency for the last second, request counts and load.
+The final summary replaces it.
 
 Ctrl+C stops sending new requests, waits for those in flight and still writes the report. A
 second Ctrl+C cancels the remaining requests. Exit codes: 0 finished, 1 declined at the
@@ -543,3 +547,10 @@ Found by running the tests and benchmarks on Windows 11 with Python 3.14.
   launcher, and the launcher was being measured. The server now reports its own process id.
 - Two tests assumed Linux behaviour: how quickly a refused connection is reported, and how often the
   queue is completely full.
+
+### F18 Live dashboard
+
+`reporting/dashboard.py` redraws once a second from the same figures that go into the timeline. It is
+plain text because a Rich table took 2 to 15 ms to draw, which would have paused the generator and
+distorted the results; the text takes about 0.2 ms. With the generator saturated, medians were 4% lower
+with the dashboard on, which is within the variation between runs. Tests: `tests/unit/test_dashboard.py`.

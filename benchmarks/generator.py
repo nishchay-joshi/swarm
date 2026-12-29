@@ -5,6 +5,7 @@ Usage: python benchmarks/generator.py {null,features,loopback,delayed} [--repeat
 
 import argparse
 import asyncio
+import io
 import json
 import os
 import platform
@@ -18,11 +19,13 @@ from types import TracebackType
 from typing import Any, Self
 
 import psutil
+from rich.console import Console
 
 from trafficlab.config import parse_config
 from trafficlab.engine.requests import build_requests
 from trafficlab.engine.runner import TransportFactory, run_test
 from trafficlab.reporting import build_report
+from trafficlab.reporting.dashboard import Dashboard
 from trafficlab.transport.aiohttp_transport import AiohttpTransport
 from trafficlab.transport.base import Request, Response
 
@@ -38,16 +41,22 @@ class Scenario:
     concurrency: int = 100
     workload: dict[str, Any] = field(default_factory=dict)
     extra: dict[str, Any] = field(default_factory=dict)
+    dashboard: bool = False
 
 
 FEATURE_RATE = 10_000
 BURSTS = {"type": "bursty", "high_rps": 15_000, "high_s": 0.5, "low_s": 0.5}
 LATENCY = {"probability": 0.05, "delay_ms": 5, "distribution": "lognormal"}
 SCENARIOS: dict[str, list[Scenario]] = {
-    "null": [Scenario(f"{r} rps", r) for r in (1_000, 5_000, 10_000, 20_000, 40_000)],
+    "null": [
+        *[Scenario(f"{r} rps", r) for r in (1_000, 5_000, 10_000, 20_000, 40_000)],
+        Scenario("80000 rps, over capacity", 80_000),
+        Scenario("80000 rps, live dashboard", 80_000, dashboard=True),
+    ],
     # Same offered rate (except where noted), so that CPU use shows what each feature costs.
     "features": [
         Scenario("constant", FEATURE_RATE),
+        Scenario("constant, live dashboard", FEATURE_RATE, dashboard=True),
         Scenario("poisson", FEATURE_RATE, workload={"arrivals": "poisson"}),
         Scenario("ramp_up (mean 5000)", FEATURE_RATE, workload={"profile": {"type": "ramp_up"}}),
         Scenario("bursty 5000/15000", 5_000, workload={"profile": BURSTS}),
@@ -144,13 +153,21 @@ async def sample(args: argparse.Namespace) -> dict[str, Any]:
 
     watcher = asyncio.create_task(watch_memory())
     cpu, wall = time.process_time(), time.perf_counter()
+    # Drawn as for a real terminal, but written to memory: standard output carries the result.
+    screen = Console(file=io.StringIO(), force_terminal=True, width=100)
+    dashboard = Dashboard(config, screen) if scenario.dashboard else None
+    if dashboard:
+        dashboard.__enter__()
     result = await run_test(
         config,
         build_requests(config, {}),
         stop=asyncio.Event(),
         force=asyncio.Event(),
         transport_factory=factory,
+        on_tick=dashboard.update if dashboard else None,
     )
+    if dashboard:
+        dashboard.__exit__(None, None, None)
     cpu_percent = (time.process_time() - cpu) / (time.perf_counter() - wall) * 100
     watcher.cancel()
     report = build_report(config, result)

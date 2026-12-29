@@ -19,7 +19,7 @@ from trafficlab.engine.source import JobSource
 from trafficlab.engine.users import VirtualUsers
 from trafficlab.failures import FaultPlanner, injecting_handler
 from trafficlab.limits import RateGate
-from trafficlab.metrics import LoadGauge, Recorder
+from trafficlab.metrics import Counts, LoadGauge, Recorder, TimelineRow
 from trafficlab.models import Outcome
 from trafficlab.transport.aiohttp_transport import AiohttpTransport
 from trafficlab.transport.base import Request, Transport
@@ -28,6 +28,7 @@ from trafficlab.workloads.selector import WeightedSelector
 _TICK_S = 1.0
 _log = logging.getLogger(__name__)
 
+OnTick = Callable[[TimelineRow, Counts], None]
 TransportFactory = Callable[[int], AbstractAsyncContextManager[Transport]]
 
 
@@ -49,9 +50,12 @@ async def run_test(
     stop: asyncio.Event,
     force: asyncio.Event,
     transport_factory: TransportFactory = AiohttpTransport,
+    on_tick: OnTick | None = None,
 ) -> RunResult:
     with fine_timers() as slack_s:
-        return await _run(config, requests, stop, force, MonotonicClock(slack_s), transport_factory)
+        return await _run(
+            config, requests, stop, force, MonotonicClock(slack_s), transport_factory, on_tick
+        )
 
 
 async def _run(
@@ -61,6 +65,7 @@ async def _run(
     force: asyncio.Event,
     clock: Clock,
     transport_factory: TransportFactory,
+    on_tick: OnTick | None,
 ) -> RunResult:
     seed = config.workload.seed
     if seed is None:
@@ -138,7 +143,9 @@ async def _run(
             while True:
                 deadline += _TICK_S
                 await clock.sleep_until(deadline)
-                recorder.tick(clock.now(), executor.busy, executor.queued)
+                row = recorder.tick(clock.now(), executor.busy, executor.queued)
+                if on_tick and row:
+                    on_tick(row, recorder.totals)
 
         async with asyncio.TaskGroup() as group:
             ticker = group.create_task(tick())
