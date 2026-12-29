@@ -8,6 +8,7 @@ import random
 import statistics
 import timeit
 from collections.abc import Callable
+from functools import partial
 
 from trafficlab.config.models import ArrivalProcess
 from trafficlab.engine.scheduler import arrival_offsets
@@ -26,10 +27,8 @@ def main() -> None:
     print(f"Python {platform.python_version()} on {platform.system()} {platform.machine()}")
     segments = [Segment(OPERATIONS / 1000, 1000, 1000)]
     for process in ArrivalProcess:
-        measure(
-            f"schedule arrival ({process})",
-            lambda p=process: sum(arrival_offsets(segments, p, random.Random(1))),
-        )
+        run = partial(lambda p: sum(arrival_offsets(segments, p, random.Random(1))), process)
+        measure(f"schedule arrival ({process})", run)
 
 
 if __name__ == "__main__":

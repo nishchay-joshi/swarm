@@ -18,5 +18,6 @@ class MonotonicClock:
         return time.perf_counter()
 
     async def sleep_until(self, deadline: float) -> None:
-        while (delay := deadline - time.perf_counter()) > 0:
+        # A timer loop, not event polling: asyncio may wake slightly before the deadline.
+        while (delay := deadline - time.perf_counter()) > 0:  # noqa: ASYNC110
             await asyncio.sleep(delay)
