@@ -50,8 +50,8 @@ trafficlab run configs/example.yaml --duration 30 --rate 200 --concurrency 50 -o
 
 ## Performance
 
-On a 4-vCPU Linux VM the generator met rates up to 2,000 req/s over loopback and topped out
-near 4,000 req/s. Windows has not been measured. See [docs/benchmarks.md](docs/benchmarks.md).
+On a 4-vCPU Linux VM the generator met rates up to 3,000 req/s over loopback and topped out
+at roughly 4,000 to 5,500 req/s. Windows has not been measured. See [docs/benchmarks.md](docs/benchmarks.md).
 
 ```bash
 python benchmarks/generator.py loopback
