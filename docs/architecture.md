@@ -1,6 +1,7 @@
 # TrafficLab: design and plan
 
 Status: **approved 29 December 2026.** Features are built in the order of section 6.
+F1-F8 are done. F9 is done except the Windows measurement (see benchmarks.md).
 
 ## 1. Assessment
 

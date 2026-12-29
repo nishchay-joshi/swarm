@@ -47,6 +47,15 @@ trafficlab run configs/example.yaml --duration 30 --rate 200 --concurrency 50 -o
 - `safety.max_rate_rps` (1000) and `safety.max_duration_s` (3600) are hard limits.
 - Ctrl+C stops scheduling and waits for requests in flight; press it again to cancel them.
 
+## Performance
+
+On a 4-vCPU Linux VM the generator met rates up to 2,000 req/s over loopback and topped out
+near 4,000 req/s. Windows has not been measured. See [docs/benchmarks.md](docs/benchmarks.md).
+
+```bash
+python benchmarks/generator.py loopback
+```
+
 ## Checks
 
 ```bash
