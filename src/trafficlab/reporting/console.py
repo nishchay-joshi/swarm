@@ -1,0 +1,36 @@
+"""Short terminal summary of a report."""
+
+from typing import Any
+
+from rich.console import Console
+from rich.table import Table
+
+
+def print_summary(report: dict[str, Any], console: Console) -> None:
+    s = report["summary"]
+    console.print(
+        f"Offered {s['offered']} ({s['offered_rps']:.1f}/s)  completed {s['completed']} "
+        f"({s['throughput_rps']:.1f}/s)  ok {s['successful']}  failed {s['failed']} "
+        f"({s['error_rate']:.2%})  timeouts {s['timeouts']}  dropped {s['dropped']}  "
+        f"cancelled {s['cancelled']}"
+    )
+    table = Table("latency (ms)", "p50", "p90", "p95", "p99", "p99.9", "max")
+    for label, key in (
+        ("response (from intended send)", "response"),
+        ("service time", "service_time"),
+        ("queue wait", "queue_wait"),
+        ("scheduler lag", "scheduler_lag"),
+        ("server reported", "server_reported"),
+    ):
+        data = report["latency"][key]
+        if data["count"]:
+            names = ("p50", "p90", "p95", "p99", "p99.9")
+            values = [data[f"{n}_ms"] for n in names] + [data["max_ms"]]
+            table.add_row(label, *(f"{v:.2f}" for v in values))
+    console.print(table)
+    if report["status_codes"]:
+        console.print("Status codes:", report["status_codes"])
+    if report["error_kinds"]:
+        console.print("Transport errors:", report["error_kinds"])
+    for warning in report["warnings"]:
+        console.print(f"Warning: {warning}", style="yellow", markup=False)

@@ -1,0 +1,104 @@
+"""Wire scheduler, executor, transport and recorder together for one test run."""
+
+import asyncio
+import logging
+import random
+import secrets
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from trafficlab.config.models import Config
+from trafficlab.engine.clock import Clock, MonotonicClock
+from trafficlab.engine.executor import Executor
+from trafficlab.engine.handler import transport_handler
+from trafficlab.engine.scheduler import arrival_offsets, pace
+from trafficlab.metrics import Recorder
+from trafficlab.models import Job
+from trafficlab.transport.aiohttp_transport import AiohttpTransport
+from trafficlab.transport.base import Request
+from trafficlab.workloads import build_segments
+from trafficlab.workloads.selector import WeightedSelector
+
+_TICK_S = 1.0
+_log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class RunResult:
+    recorder: Recorder
+    seed: int
+    started_at: datetime
+    window_s: float  # measured scheduling window, shorter than configured if interrupted
+    interrupted: bool
+
+
+async def run_test(
+    config: Config,
+    requests: Sequence[Request],
+    *,
+    stop: asyncio.Event,
+    force: asyncio.Event,
+    clock: Clock | None = None,
+) -> RunResult:
+    clock = clock or MonotonicClock()
+    seed = config.workload.seed
+    if seed is None:
+        seed = secrets.randbits(32)
+    endpoints = config.workload.endpoints
+    selector = WeightedSelector([e.weight for e in endpoints], random.Random(f"{seed}:endpoints"))
+    offsets = arrival_offsets(
+        build_segments(config), config.workload.arrivals, random.Random(f"{seed}:arrivals")
+    )
+    started_at = datetime.now(UTC)
+    start = clock.now()
+    measure_from = start + config.test.warmup_s
+    recorder = Recorder(len(endpoints), measure_from)
+    stopped_at: float | None = None
+
+    async def jobs() -> AsyncIterator[Job]:
+        async for intended in pace(offsets, clock, start):
+            yield Job(selector.pick(), intended, clock.now())
+        # The last arrival precedes the end of the window; finish the window.
+        await clock.sleep_until(measure_from + config.test.duration_s)
+
+    async def note_stop() -> None:
+        nonlocal stopped_at
+        await stop.wait()
+        stopped_at = clock.now()
+
+    _log.info("run_started seed=%d endpoints=%d", seed, len(endpoints))
+    async with AiohttpTransport(config.test.concurrency) as transport:
+        executor = Executor(
+            transport_handler(transport, requests, [e.expected_status for e in endpoints], clock),
+            recorder.record,
+            concurrency=config.test.concurrency,
+            max_in_flight=config.test.effective_max_in_flight,
+            policy=config.queue.overload,
+        )
+
+        async def tick() -> None:
+            deadline = measure_from
+            while True:
+                deadline += _TICK_S
+                await clock.sleep_until(deadline)
+                recorder.tick(clock.now(), executor.busy, executor.queued)
+
+        async with asyncio.TaskGroup() as group:
+            ticker = group.create_task(tick())
+            stop_watcher = group.create_task(note_stop())
+            await executor.run(
+                jobs(),
+                stop=stop,
+                force=force,
+                drain_timeout_s=max(r.timeout_s for r in requests) + 1,
+            )
+            ticker.cancel()
+            stop_watcher.cancel()
+
+    recorder.tick(clock.now(), 0, 0)
+    window = config.test.duration_s
+    if stopped_at is not None:
+        window = min(window, max(0.0, stopped_at - measure_from))
+    _log.info("run_finished offered=%d interrupted=%s", recorder.totals.offered, stop.is_set())
+    return RunResult(recorder, seed, started_at, window, stop.is_set())

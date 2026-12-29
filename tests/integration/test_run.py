@@ -1,0 +1,194 @@
+import asyncio
+import json
+import threading
+from collections import Counter
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from typer.testing import CliRunner
+
+from tests.conftest import Server
+from trafficlab.cli import app
+from trafficlab.config import Config, parse_config
+from trafficlab.engine.requests import build_requests
+from trafficlab.engine.runner import run_test
+from trafficlab.engine.safety import needs_confirmation
+from trafficlab.reporting import build_report
+
+
+def make_config(url: str, endpoints: list[dict[str, Any]], **test: Any) -> Config:
+    settings = {"duration_s": 1, "rate_rps": 100, "concurrency": 5, **test}
+    return parse_config(
+        json.dumps(
+            {
+                "target": {"base_url": url},
+                "test": settings,
+                "workload": {"seed": 1, "endpoints": endpoints},
+            }
+        )
+    )
+
+
+async def execute(config: Config, stop_after: float | None = None) -> dict[str, Any]:
+    stop = asyncio.Event()
+    if stop_after is not None:
+        asyncio.get_running_loop().call_later(stop_after, stop.set)
+    result = await run_test(config, build_requests(config, {}), stop=stop, force=asyncio.Event())
+    return build_report(config, result)
+
+
+async def test_mixed_workload_is_counted_and_reported(server: Server) -> None:
+    config = make_config(
+        server.url,
+        [{"path": "/a", "weight": 3}, {"path": "/status/500", "method": "POST"}],
+        duration_s=1.5,
+        warmup_s=0.5,
+    )
+
+    report = await execute(config)
+
+    summary = report["summary"]
+    hits = Counter(path for _, path, *_ in server.seen)
+    assert len(server.seen) == 200  # warmup requests are sent ...
+    assert summary["offered"] == 150  # ... but not measured
+    assert summary["successful"] + summary["unexpected_status"] == 150
+    assert report["status_codes"]["500"] == summary["failed"]
+    assert hits["/a"] > hits["/status/500"] > 0
+    assert report["timeline"]
+    assert sum(row["completed"] for row in report["timeline"]) == 150
+    assert Config.model_validate(report["config"]) == config
+    json.dumps(report, allow_nan=False)
+
+
+async def test_slow_backend_shows_queueing_drops_and_respects_concurrency(server: Server) -> None:
+    # Each request takes 0.5 s, so 2 workers can finish about 4 per second.
+    config = make_config(server.url, [{"path": "/slow"}], concurrency=2, max_in_flight=4)
+
+    report = await execute(config)
+
+    summary = report["summary"]
+    assert len(server.connections) <= 2
+    assert summary["dropped"] > 80
+    assert summary["offered"] == summary["completed"] + summary["dropped"] + summary["cancelled"]
+    # Latency counts from the intended send time, so it includes the wait in the queue.
+    assert report["latency"]["response"]["max_ms"] > 900
+    assert report["latency"]["service_time"]["max_ms"] < 900
+
+
+async def test_timeouts_are_counted(server: Server) -> None:
+    config = make_config(server.url, [{"path": "/slow", "timeout_s": 0.05}], duration_s=0.3)
+
+    report = await execute(config)
+
+    assert report["summary"]["timeouts"] == report["summary"]["offered"] == 30
+    assert report["summary"]["timeout_rate"] == 1
+
+
+async def test_stopping_early_drains_and_leaves_no_tasks(server: Server) -> None:
+    config = make_config(server.url, [{"path": "/a"}], duration_s=60)
+
+    async with asyncio.timeout(10):
+        report = await execute(config, stop_after=0.5)
+
+    assert report["interrupted"]
+    assert 0.3 < report["summary"]["window_s"] < 2
+    assert report["summary"]["offered"] == report["summary"]["completed"]
+    ours = [t for t in asyncio.all_tasks() if "trafficlab" in repr(t.get_coro())]
+    assert not ours
+
+
+@pytest.fixture
+def threaded_server() -> Iterator[str]:
+    """A server on its own loop, for tests that drive the synchronous CLI."""
+    from aiohttp import web
+
+    loop = asyncio.new_event_loop()
+    application = web.Application()
+
+    async def handle(request: web.Request) -> web.Response:
+        return web.Response(text="ok")
+
+    application.router.add_route("*", "/{tail:.*}", handle)
+    runner = web.AppRunner(application, shutdown_timeout=0.1)
+    loop.run_until_complete(runner.setup())
+    loop.run_until_complete(web.TCPSite(runner, "127.0.0.1", 0).start())
+    thread = threading.Thread(target=loop.run_forever)
+    thread.start()
+    yield f"http://127.0.0.1:{runner.addresses[0][1]}"
+    loop.call_soon_threadsafe(loop.stop)
+    thread.join()
+    loop.run_until_complete(runner.cleanup())
+    loop.close()
+
+
+def test_cli_run_writes_a_report_without_secrets(
+    threaded_server: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("API_TOKEN", "from-env-secret")
+    workload = tmp_path / "w.yaml"
+    workload.write_text(
+        f"""
+target:
+  base_url: {threaded_server}
+  headers: {{Authorization: "Bearer ${{API_TOKEN}}", X-Api-Key: literal-secret}}
+workload:
+  endpoints:
+    - path: /a
+      method: POST
+      body: {{password: body-secret, pin: pin-secret, ref: "${{API_TOKEN}}"}}
+      secret_fields: [pin]
+""",
+        encoding="utf-8",
+    )
+    output = tmp_path / "out.json"
+
+    result = CliRunner().invoke(
+        app, ["run", str(workload), "--duration", "0.3", "--rate", "20", "-o", str(output), "-v"]
+    )
+
+    assert result.exit_code == 0, result.output
+    text = output.read_text(encoding="utf-8")
+    assert json.loads(text)["summary"]["successful"] == 6
+    for secret in ("from-env-secret", "literal-secret", "body-secret", "pin-secret"):
+        assert secret not in text + result.output
+
+
+def test_cli_reports_configuration_errors(tmp_path: Path) -> None:
+    result = CliRunner().invoke(app, ["run", str(tmp_path / "missing.yaml")])
+
+    assert result.exit_code == 2
+    assert "cannot read" in result.output
+
+
+def test_cli_asks_before_loading_a_remote_target(tmp_path: Path) -> None:
+    workload = tmp_path / "w.yaml"
+    workload.write_text(
+        "target: {base_url: 'http://example.invalid'}\n"
+        "test: {rate_rps: 500}\n"
+        "workload: {endpoints: [{path: /}]}\n"
+    )
+
+    result = CliRunner().invoke(app, ["run", str(workload)], input="n\n")
+
+    assert result.exit_code == 1
+    assert "authorised" in result.output
+
+
+@pytest.mark.parametrize(
+    ("url", "rate", "duration", "expected"),
+    [
+        ("http://localhost", 1000, 3600, False),
+        ("http://127.0.0.2", 1000, 10, False),
+        ("http://[::1]:80", 1000, 10, False),
+        ("http://example.com", 100, 600, False),
+        ("http://example.com", 101, 10, True),
+        ("http://localhost.example.com", 101, 10, True),
+        ("http://10.0.0.5", 1, 601, True),
+    ],
+)
+def test_confirmation_rules(url: str, rate: float, duration: float, expected: bool) -> None:
+    config = make_config(url, [{"path": "/"}], rate_rps=rate, duration_s=duration)
+
+    assert needs_confirmation(config) is expected

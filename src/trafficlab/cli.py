@@ -5,12 +5,16 @@ from typing import Annotated
 import typer
 
 from trafficlab import __version__
+from trafficlab.commands.run import run
 
 app = typer.Typer(
     name="trafficlab",
     help="Simulate realistic traffic against HTTP APIs you own or may test.",
     no_args_is_help=True,
+    # Local variables in tracebacks could include tokens from the environment.
+    pretty_exceptions_show_locals=False,
 )
+app.command()(run)
 
 
 def _print_version(value: bool) -> None:

@@ -3,7 +3,8 @@
 A backend traffic simulator and load testing engine. It aims to answer one question:
 what happens to your backend when real-world traffic hits it?
 
-**Status:** early development. Only the project scaffold exists, so no traffic can be sent yet.
+**Status:** early development. Constant-rate tests (uniform or Poisson arrivals) work and
+write a JSON report. Other traffic patterns, rate limiters and failure injection are not built yet.
 See [docs/architecture.md](docs/architecture.md) for the design and feature plan.
 
 Use it only against systems you own or are explicitly authorised to test.
@@ -29,6 +30,22 @@ source .venv/bin/activate
 python -m pip install -e '.[dev]'
 trafficlab --version
 ```
+
+## Run a test
+
+Edit `configs/example.yaml` to point at your API, then:
+
+```bash
+trafficlab run configs/example.yaml
+trafficlab run configs/example.yaml --duration 30 --rate 200 --concurrency 50 -o results.json
+```
+
+- Latency is measured from when a request was *meant* to be sent, so queueing is included.
+- Write secrets as `${ENV_VAR}`. Sensitive headers and fields are redacted in reports; list any
+  other secret keys of a body or query in the endpoint's `secret_fields`.
+- Non-local targets above 100 req/s or 10 minutes ask for confirmation (`--yes` for CI).
+- `safety.max_rate_rps` (1000) and `safety.max_duration_s` (3600) are hard limits.
+- Ctrl+C stops scheduling and waits for requests in flight; press it again to cancel them.
 
 ## Checks
 
