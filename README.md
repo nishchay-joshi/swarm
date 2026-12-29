@@ -50,7 +50,8 @@ swarm report results.json --html report.html --csv timeline.csv
 
 ## Performance
 
-The generator met 5,000 req/s against a local server on both Linux and Windows 11, on one CPU core. See [docs/benchmarks.md](docs/benchmarks.md).
+On one CPU core, the generator met 5,000 req/s against a local server on Linux. On Windows 11, 3,000 was
+reliable and 5,000 was reached in some runs. See [docs/benchmarks.md](docs/benchmarks.md).
 
 ```bash
 swarm benchmark loopback

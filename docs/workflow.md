@@ -418,6 +418,7 @@ commit. For every bug: write a test that fails, fix the bug, keep the test.
 - Pure logic is tested with property tests (Hypothesis) and a virtual clock.
 - Anything that touches HTTP is tested against a local server in `tests/conftest.py`.
 - `benchmarks/soak.py` runs a long mixed workload and fails if memory or tasks grow.
+- `benchmarks/timers.py` shows how late timers fire on a machine.
 - `benchmarks/micro.py` times single operations. `swarm benchmark` measures whole runs in
   four layers: `null`, `features`, `loopback` and `delayed`.
 
@@ -563,8 +564,10 @@ Tests: `tests/integration/test_virtual_users.py`.
 Found by running the tests and benchmarks on Windows 11 with Python 3.14.
 
 - Timers fired up to 15.6 ms late, so a steady 500 requests per second left in clumps of about 8.
-  `fine_timers` in `engine/clock.py` now requests 1 ms timers for the length of a run.
-  Test: `tests/unit/test_clock.py`.
+  `fine_timers` in `engine/timers.py` now requests 1 ms timers for the length of a run.
+  A second run showed that Windows 11 can ignore that request when it considers a window hidden, so
+  Swarm also opts out of that throttling, and of reduced processor speed. `benchmarks/timers.py` shows
+  the effect on a machine. Tests: `tests/unit/test_timers.py`.
 - The benchmark reported 0% server CPU because a Windows virtual environment starts Python through a
   launcher, and the launcher was being measured. The server now reports its own process id.
 - Two tests assumed Linux behaviour: how quickly a refused connection is reported, and how often the

@@ -84,8 +84,9 @@ The overload rows offer 20,000 rps.
 ## Windows
 
 Windows 11 (build 26300) on the same computer, natively, 18 logical CPUs, Python 3.14.3. Loopback
-layer, 5 s per sample. **Measured before two fixes** that these numbers led to: 1 ms timers, and
-cheaper statistics.
+layer, 5 s per sample. The numbers led to several fixes, so there are two runs.
+
+### First run: default timers, slow histogram (5 s per sample)
 
 | scenario | achieved rps (min-max) | dropped % | lag p50 / p99 ms | response p99 ms | CPU % | peak RSS MB |
 |---|---|---|---|---|---|---|
@@ -101,9 +102,29 @@ cheaper statistics.
 | overload c=500 | 4678 (4611-5077) | 74.9 | 97.47 / 256.38 | 444.4 | 95 | 102 |
 | overload c=1000 | 4175 (3531-5676) | 50.4 | 1961.98 / 3092.48 | 3364.9 | 97 | 143 |
 
-- Throughput is as good as on Linux: 5,000 rps is met without drops.
-- Pacing was worse. p99 lag of 10 to 17 ms at rates it could easily sustain is the 15.6 ms Windows
-  timer tick, not load. The fix has not been measured on Windows yet.
+### Second run: 1 ms timers requested, fast histogram (3 s per sample)
+
+| scenario | achieved rps (min-max) | dropped % | lag p50 / p99 ms | response p99 ms | CPU % | peak RSS MB | server CPU % |
+|---|---|---|---|---|---|---|---|
+| 500 rps uniform | 498 (461-498) | 0.0 | 0.93 / 72.96 | 154.0 | 26 | 65 | 6 |
+| 500 rps poisson | 518 (518-518) | 0.0 | 0.84 / 15.13 | 21.8 | 23 | 62 | 5 |
+| 2000 rps uniform | 1998 (1995-1999) | 0.0 | 0.35 / 2.25 | 5.7 | 57 | 64 | 13 |
+| 2000 rps poisson | 1971 (1870-1972) | 0.1 | 0.59 / 27.49 | 88.2 | 48 | 69 | 12 |
+| 3000 rps | 3000 (2999-3000) | 0.0 | 0.18 / 1.75 | 2.9 | 72 | 65 | 16 |
+| 5000 rps | 4423 (3972-5000) | 11.5 | 0.27 / 50.05 | 113.9 | 85 | 69 | 19 |
+| 10000 rps | 4798 (4471-5123) | 51.5 | 9.70 / 125.31 | 195.3 | 87 | 69 | 23 |
+| overload c=10 | 5435 (5337-5532) | 72.8 | 0.81 / 2.54 | 7.7 | 98 | 61 | 26 |
+| overload c=100 | 4350 (4276-5416) | 77.9 | 9.89 / 87.74 | 208.9 | 89 | 69 | 25 |
+| overload c=500 | 4147 (3247-4438) | 75.0 | 216.96 / 529.41 | 725.5 | 91 | 102 | 20 |
+| overload c=1000 | 4479 (583-4907) | 51.3 | 1217.54 / 1795.07 | 2012.2 | 91 | 143 | 25 |
+
+- **Typical lag improved.** At 500 rps the median fell from 4.6 to 0.9 ms, and at 3,000 rps p99 fell from
+  13 to 1.8 ms.
+- **It was not reliable.** Several rates had p99 lag of 15 to 125 ms, and samples of the same scenario
+  differed widely (583 to 4,907 rps in the last row). The timer test failed too: Windows was ignoring the
+  request for fine timers in that process. Swarm now opts out of that; the effect is not measured yet.
+- **Throughput did not improve**, and 5,000 rps was met in only some of the samples. With this much
+  variation, the run says little about the faster histogram.
 
 ## Soak test
 

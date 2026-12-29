@@ -10,12 +10,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from swarm.config.models import Config
-from swarm.engine.clock import Clock, MonotonicClock, fine_timers
+from swarm.engine.clock import Clock, MonotonicClock
 from swarm.engine.executor import Executor
 from swarm.engine.handler import transport_handler
 from swarm.engine.safety import build_limiter
 from swarm.engine.scheduler import arrival_offsets, pace
 from swarm.engine.source import JobSource
+from swarm.engine.timers import fine_timers
 from swarm.engine.users import VirtualUsers
 from swarm.failures import FaultPlanner, injecting_handler
 from swarm.limits import RateGate
