@@ -1,4 +1,9 @@
 import asyncio
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+
+import pytest
+from aiohttp import web
 
 
 class VirtualClock:
@@ -13,3 +18,43 @@ class VirtualClock:
     async def sleep_until(self, deadline: float) -> None:
         self.time = max(self.time, deadline)
         await asyncio.sleep(0)
+
+
+@dataclass
+class Server:
+    """A local HTTP server whose behaviour is chosen by the path."""
+
+    url: str
+    seen: list[tuple[str, str, dict[str, str], dict[str, str], bytes]] = field(default_factory=list)
+    connections: set[object] = field(default_factory=set)
+
+
+@pytest.fixture
+async def server() -> AsyncIterator[Server]:
+    state = Server("")
+
+    async def handle(request: web.Request) -> web.StreamResponse:
+        body = await request.read()
+        state.seen.append(
+            (request.method, request.path, dict(request.query), dict(request.headers), body)
+        )
+        assert request.transport is not None
+        state.connections.add(request.transport)
+        if request.path == "/slow":
+            await asyncio.sleep(0.5)
+        if request.path == "/drop-reused" and len(state.seen) > 1:
+            request.transport.close()
+        if request.path == "/redirect":
+            raise web.HTTPFound("/elsewhere")
+        status = int(request.path.removeprefix("/status/")) if "/status/" in request.path else 200
+        return web.Response(status=status, text="ok", headers={"Server-Timing": "total;dur=1.5"})
+
+    app = web.Application()
+    app.router.add_route("*", "/{tail:.*}", handle)
+    runner = web.AppRunner(app, shutdown_timeout=0.1)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    state.url = f"http://127.0.0.1:{runner.addresses[0][1]}"
+    yield state
+    await runner.cleanup()
