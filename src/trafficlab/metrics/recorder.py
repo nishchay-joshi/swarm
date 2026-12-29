@@ -4,18 +4,19 @@ from collections import Counter
 from dataclasses import dataclass
 
 from trafficlab.metrics.histogram import LatencyHistogram
-from trafficlab.models import Origin, Outcome
+from trafficlab.models import FaultKind, Origin, Outcome
 
 
 @dataclass(slots=True)
 class Counts:
-    """``offered == successful + failed + dropped + cancelled`` once a run has ended."""
+    """``offered == successful + failed + injected + dropped + cancelled`` once a run has ended."""
 
     offered: int = 0
     successful: int = 0
     unexpected_status: int = 0
     transport_errors: int = 0
     timeouts: int = 0
+    injected: int = 0  # made to fail on purpose; never sent
     dropped: int = 0
     cancelled: int = 0
     bytes_received: int = 0
@@ -45,7 +46,7 @@ class Counts:
             case Origin.CANCELLED:
                 self.cancelled += 1
             case Origin.INJECTED:
-                raise NotImplementedError("failure injection is not available yet")
+                self.injected += 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +54,7 @@ class TimelineRow:
     elapsed_s: float  # end of the interval, from the start of measurement
     completed: int
     failed: int
+    injected: int
     dropped: int
     throughput_rps: float
     p50_ms: float | None
@@ -67,6 +69,7 @@ class Recorder:
 
     It covers server responses and client timeouts (which took at least that long);
     fast transport failures are excluded so they cannot flatter the percentiles.
+    Injected delays are subtracted; ``experienced`` keeps them, and injected timeouts too.
     Outcomes intended before ``measure_from`` belong to warmup and are ignored.
     """
 
@@ -76,12 +79,15 @@ class Recorder:
         self.per_endpoint = [Counts() for _ in range(endpoints)]
         self.endpoint_latency = [LatencyHistogram() for _ in range(endpoints)]
         self.latency = LatencyHistogram()
+        self.experienced = LatencyHistogram()
         self.service_time = LatencyHistogram()
         self.queue_wait = LatencyHistogram()
         self.scheduler_lag = LatencyHistogram()
         self.server_timing = LatencyHistogram()
         self.status_codes: Counter[int] = Counter()
         self.error_kinds: Counter[str] = Counter()
+        self.injected_kinds: Counter[str] = Counter()
+        self.injected_delay = LatencyHistogram()
         self.timeline: list[TimelineRow] = []
         self.last_finished = measure_from
         self._interval = Counts()
@@ -98,8 +104,16 @@ class Recorder:
         self.scheduler_lag.record(job.released - job.intended)
         if outcome.started is None or outcome.finished is None:
             return
-        self.last_finished = max(self.last_finished, outcome.finished)
         self.queue_wait.record(outcome.started - job.released)
+        if outcome.origin is Origin.INJECTED:
+            kind = outcome.error_kind or "unknown"
+            self.injected_kinds[kind] += 1
+            if kind == FaultKind.TIMEOUT:
+                self.experienced.record(outcome.finished - job.intended)
+            return
+        self.last_finished = max(self.last_finished, outcome.finished)
+        if outcome.injected_delay_s:
+            self.injected_delay.record(outcome.injected_delay_s)
         if outcome.status is not None:
             self.status_codes[outcome.status] += 1
         if outcome.error_kind is not None:
@@ -107,11 +121,13 @@ class Recorder:
         if outcome.server_timing_ms is not None:
             self.server_timing.record(outcome.server_timing_ms / 1000)
         if outcome.origin is not Origin.TRANSPORT:
-            latency = outcome.finished - job.intended
+            experienced = outcome.finished - job.intended
+            latency = experienced - outcome.injected_delay_s
+            self.experienced.record(experienced)
             self.latency.record(latency)
             self.endpoint_latency[job.endpoint].record(latency)
             self._interval_latency.record(latency)
-            self.service_time.record(outcome.finished - outcome.started)
+            self.service_time.record(outcome.finished - outcome.started - outcome.injected_delay_s)
 
     def tick(self, now: float, in_flight: int, queued: int) -> TimelineRow | None:
         """Close the current interval. Returns None during warmup."""
@@ -123,6 +139,7 @@ class Recorder:
             elapsed_s=now - self.measure_from,
             completed=counts.completed,
             failed=counts.failed,
+            injected=counts.injected,
             dropped=counts.dropped,
             throughput_rps=counts.completed / duration,
             p50_ms=latency.percentile_ms(50),

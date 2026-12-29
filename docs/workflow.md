@@ -36,7 +36,7 @@ commit as every feature. For the reasoning behind the design, see
 | F13 Token bucket | Done |
 | F14 Leaky bucket | Done |
 | F15 Queue metrics | Done |
-| F16 Failure injection | Planned |
+| F16 Failure injection | Done |
 | F17 Virtual users | Planned |
 | F18 Live dashboard | Planned |
 | F19 CSV export and `report` command | Planned |
@@ -81,6 +81,7 @@ workload.yaml
        engine/scheduler.py  turn the rate into send times
        engine/executor.py   bounded queue, overload policy, worker pool
        limits/              hold requests back to a maximum rate
+       failures/            carry out planned faults around the real request
        engine/handler.py    send one request and describe the outcome
        transport/           the HTTP client
        metrics/recorder.py  histograms, counters, timeline
@@ -90,8 +91,8 @@ workload.yaml
 
 The two objects that travel through the engine are in `models/outcome.py`:
 
-- **`Job`**: a request that is due. It has the endpoint, the *intended* send time and the time the
-  scheduler actually released it.
+- **`Job`**: a request that is due. It has the endpoint, the *intended* send time, the time the
+  scheduler actually released it, and any fault planned for it.
 - **`Outcome`**: what happened to a job. Every job produces exactly one, including jobs that were
   dropped or cancelled.
 
@@ -123,6 +124,7 @@ Step by step:
 | `src/trafficlab/config/` | Configuration models, YAML loader, secret expansion and redaction |
 | `src/trafficlab/workloads/` | Rate segments and weighted endpoint selection |
 | `src/trafficlab/engine/` | Clock, scheduler, executor, request handler, runner, safety checks |
+| `src/trafficlab/failures/` | Failure injection settings, planner and handler |
 | `src/trafficlab/limits/` | Rate limiter settings, algorithm and the gate that waits for it |
 | `src/trafficlab/transport/` | `Transport` protocol, aiohttp implementation, `Server-Timing` parser |
 | `src/trafficlab/models/` | `Job`, `Outcome` and `Origin` |
@@ -233,6 +235,39 @@ Requests held back by the limiter stay in the queue: they add to `queue_wait`, c
 `max_in_flight` and can be dropped. The limiter also applies during warmup, and to the drain at the
 end, so a long queue may be cancelled before it empties.
 
+### `failure_injection`
+
+Off by default. Simulates faults on the client side, to see how a system built around the backend
+would experience them. `enabled: false` keeps the settings but switches them off.
+
+| Field | Default | Effect on a request |
+|---|---|---|
+| `request_failure_probability` | 0 | Fails at once, for no particular reason |
+| `connection_error_probability` | 0 | Fails at once as a connection error |
+| `http_error_probability` | 0 | Fails at once with a status from `http_error_statuses` (500, 502, 503) |
+| `timeout_probability` | 0 | Occupies a worker for the request's timeout, then fails |
+| `latency` | none | Delays some requests, then sends them normally |
+| `latency_spikes` | none | Delays *every* request during the last `length_s` of each `every_s` by `delay_ms` |
+
+The four probabilities are exclusive and must not add up to more than 1. Requests that fail this way
+are **never sent**. `latency` applies to the others and has these fields:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `probability` | required | Share of requests to delay |
+| `delay_ms` | required | The delay (`fixed`), its median (`lognormal`) or its minimum (`pareto`) |
+| `distribution` | `fixed` | `lognormal` and `pareto` are heavy-tailed: most delays are short, a few very long |
+| `shape` | 1 / 1.5 | Lognormal sigma (higher is wilder) or Pareto alpha (lower is wilder) |
+| `max_ms` | 10000 | Longest possible delay |
+
+```yaml
+failure_injection:
+  timeout_probability: 0.01
+  http_error_probability: 0.02
+  latency: {probability: 0.05, delay_ms: 200, distribution: lognormal}
+  latency_spikes: {every_s: 30, length_s: 3, delay_ms: 500}
+```
+
 ### `safety`
 
 `max_rate_rps` (1000) and `max_duration_s` (3600, warmup included). A run whose peak rate or
@@ -248,13 +283,14 @@ list any other secret query or body keys in `secret_fields`.
 
 ### Counts
 
-`offered = successful + failed + dropped + cancelled`.
+`offered = successful + failed + injected + dropped + cancelled`.
 
 | Field | Meaning |
 |---|---|
 | `offered` | Requests the workload called for, excluding warmup |
 | `failed` | `unexpected_status + transport_errors + timeouts` |
 | `completed` | `successful + failed`; `error_rate` and `timeout_rate` are shares of this |
+| `injected` | Made to fail by failure injection. Never sent, never part of `failed` or `error_rate` |
 | `unreleased` | Due during the test, but scheduling was still behind when time ran out. Never sent and not part of `offered` |
 | `dropped` | Discarded by the overload policy, never sent |
 | `cancelled` | Unfinished at shutdown |
@@ -272,6 +308,15 @@ list any other secret query or body keys in `secret_fields`.
 Timeouts are included in `response`. Fast connection failures are not, because they would make the
 backend look quicker than it is. `low_sample_percentiles` lists percentiles with fewer than 10
 samples above them; don't rely on those.
+
+### Injected faults
+
+`injection` is kept apart from everything above. `faults` counts each kind, `delay` describes the
+delays added, and `experienced_latency` is `response` latency with those delays and injected timeouts
+included. All other latency figures have a request's own injected delay subtracted.
+
+One effect can't be separated: delayed and timed-out requests occupy workers, so other requests may
+wait longer. Compare `queue_wait` with a run without injection if that matters.
 
 ### Load
 
@@ -428,3 +473,11 @@ Tests: `tests/unit/test_load.py`, `tests/integration/test_run.py`.
 Bug found and fixed: with `block`, scheduling kept going until every overdue request had been sent, so
 an overloaded 2 s test ran for 10 s and could have passed the safety limit on duration. Scheduling now
 ends with the test, and the requests it never got to are reported as `unreleased`.
+
+### F16 Failure injection
+
+`failures/planner.py` decides on a fault when a request is scheduled, in arrival order, so a seed gives
+the same faults on every run. `failures/handler.py` wraps the real request handler to carry them out.
+Injected failures have their own origin, so they can't be mistaken for backend failures, and injected
+delays are measured and subtracted from backend latency.
+Tests: `tests/unit/test_failures.py`, `tests/integration/test_run.py`.

@@ -24,6 +24,7 @@ def make_config(
     *,
     rate_limiter: dict[str, Any] | None = None,
     overload: str = "drop_new",
+    failure_injection: dict[str, Any] | None = None,
     **test: Any,
 ) -> Config:
     settings = {"duration_s": 1, "rate_rps": 100, "concurrency": 5, **test}
@@ -35,6 +36,7 @@ def make_config(
                 "workload": {"seed": 1, "endpoints": endpoints},
                 "rate_limiter": rate_limiter,
                 "queue": {"overload": overload},
+                "failure_injection": failure_injection,
             }
         )
     )
@@ -154,6 +156,45 @@ async def test_token_bucket_limits_what_reaches_the_server(server: Server) -> No
     assert len(server.seen) == 200
     assert report["latency"]["queue_wait"]["max_ms"] > 2500
     assert report["latency"]["service_time"]["p50_ms"] < 500
+
+
+async def test_injected_faults_never_reach_the_server_or_its_error_rate(server: Server) -> None:
+    config = make_config(
+        server.url,
+        [{"path": "/a"}],
+        max_in_flight=1000,
+        failure_injection={
+            "http_error_probability": 0.2,
+            "connection_error_probability": 0.2,
+            "latency": {"probability": 0.2, "delay_ms": 100},
+        },
+    )
+
+    report = await execute(config)
+
+    summary, injection = report["summary"], report["injection"]
+    assert summary["offered"] == 100
+    assert 0 < summary["injected"] == sum(injection["faults"].values()) < 80
+    assert len(server.seen) == summary["successful"] == 100 - summary["injected"]
+    assert summary["error_rate"] == 0
+    assert report["status_codes"] == {"200": summary["successful"]}
+    assert injection["delay"]["min_ms"] >= 99.9
+    assert injection["experienced_latency"]["max_ms"] > 100
+    assert Config.model_validate(report["config"]) == config
+
+
+async def test_disabled_injection_does_nothing(server: Server) -> None:
+    config = make_config(
+        server.url,
+        [{"path": "/a"}],
+        duration_s=0.2,
+        failure_injection={"enabled": False, "timeout_probability": 1},
+    )
+
+    report = await execute(config)
+
+    assert report["summary"]["injected"] == 0
+    assert report["summary"]["successful"] == 20
 
 
 async def test_timeouts_are_counted(server: Server) -> None:

@@ -15,11 +15,29 @@ class Origin(StrEnum):
     CANCELLED = "cancelled"
 
 
+class FaultKind(StrEnum):
+    """All but ``LATENCY`` replace the request; ``LATENCY`` delays it."""
+
+    REQUEST_FAILURE = "request_failure"
+    TIMEOUT = "timeout"
+    CONNECTION_ERROR = "connection_error"
+    HTTP_ERROR = "http_error"
+    LATENCY = "latency"
+
+
+@dataclass(frozen=True, slots=True)
+class Fault:
+    kind: FaultKind
+    delay_s: float = 0.0
+    status: int | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class Job:
     endpoint: int
     intended: float  # when the workload wanted it sent
     released: float  # when the scheduler actually released it
+    fault: Fault | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,3 +51,4 @@ class Outcome:
     bytes_received: int = 0
     error_kind: str | None = None
     server_timing_ms: float | None = None
+    injected_delay_s: float = 0.0  # deliberate delay between started and sending

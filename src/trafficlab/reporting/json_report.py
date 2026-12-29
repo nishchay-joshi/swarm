@@ -55,6 +55,11 @@ def _warnings(config: Config, result: RunResult) -> list[str]:
             f"{result.unreleased} requests were never released: scheduling was still behind "
             "when the test ended."
         )
+    if recorder.totals.injected or recorder.injected_delay.count:
+        warnings.append(
+            "Failure injection was on. Injected faults are not backend failures, but slow ones "
+            "occupy workers and can make other requests wait."
+        )
     if recorder.totals.dropped:
         warnings.append(f"{recorder.totals.dropped} requests were dropped because of overload.")
     if saturated > _SATURATION_WARNING:
@@ -99,6 +104,11 @@ def build_report(config: Config, result: RunResult) -> dict[str, Any]:
             "queue_wait": recorder.queue_wait.summary(),
             "scheduler_lag": recorder.scheduler_lag.summary(),
             "server_reported": recorder.server_timing.summary(),
+        },
+        "injection": {
+            "faults": dict(sorted(recorder.injected_kinds.items())),
+            "delay": recorder.injected_delay.summary(),
+            "experienced_latency": recorder.experienced.summary(),
         },
         "load": result.load.summary(),
         "latency_histogram": recorder.latency.buckets(),

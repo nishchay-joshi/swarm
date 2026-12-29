@@ -14,6 +14,7 @@ from trafficlab.engine.clock import Clock, MonotonicClock
 from trafficlab.engine.executor import Executor
 from trafficlab.engine.handler import transport_handler
 from trafficlab.engine.scheduler import arrival_offsets, pace
+from trafficlab.failures import FaultPlanner, injecting_handler
 from trafficlab.limits import RateGate
 from trafficlab.metrics import LoadGauge, Recorder
 from trafficlab.models import Job
@@ -58,6 +59,12 @@ async def run_test(
     offsets = arrival_offsets(
         config.segments(), config.workload.arrivals, random.Random(f"{seed}:arrivals")
     )
+    injection = config.failure_injection
+    if injection is not None and not injection.enabled:
+        injection = None
+    planner = FaultPlanner(injection, random.Random(f"{seed}:faults")) if injection else None
+    timeouts_s = [request.timeout_s for request in requests]
+    drain_timeout_s = max(timeouts_s) + (injection.max_delay_s if injection else 0) + 1
     started_at = datetime.now(UTC)
     start = clock.now()
     measure_from = start + config.test.warmup_s
@@ -76,7 +83,8 @@ async def run_test(
                 if released > measure_until + _RELEASE_GRACE_S:
                     unreleased = 1 + sum(1 for _ in offsets)
                     break
-                yield Job(selector.pick(), intended, released)
+                fault = planner.plan(intended - measure_from) if planner else None
+                yield Job(selector.pick(), intended, released, fault)
         # The last arrival precedes the end of the window; finish the window.
         await clock.sleep_until(measure_until)
         load.close(clock.now())
@@ -89,8 +97,12 @@ async def run_test(
 
     _log.info("run_started seed=%d endpoints=%d", seed, len(endpoints))
     async with transport_factory(config.test.concurrency) as transport:
+        expected = [endpoint.expected_status for endpoint in endpoints]
+        handler = transport_handler(transport, requests, expected, clock)
+        if planner:
+            handler = injecting_handler(handler, timeouts_s, clock)
         executor = Executor(
-            transport_handler(transport, requests, [e.expected_status for e in endpoints], clock),
+            handler,
             recorder.record,
             concurrency=config.test.concurrency,
             max_in_flight=max_in_flight,
@@ -113,7 +125,7 @@ async def run_test(
                 jobs(),
                 stop=stop,
                 force=force,
-                drain_timeout_s=max(r.timeout_s for r in requests) + 1,
+                drain_timeout_s=drain_timeout_s,
             )
             ticker.cancel()
             stop_watcher.cancel()

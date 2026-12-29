@@ -11,7 +11,8 @@ def print_summary(report: dict[str, Any], console: Console) -> None:
     console.print(
         f"Offered {s['offered']} ({s['offered_rps']:.1f}/s)  completed {s['completed']} "
         f"({s['throughput_rps']:.1f}/s)  ok {s['successful']}  failed {s['failed']} "
-        f"({s['error_rate']:.2%})  timeouts {s['timeouts']}  dropped {s['dropped']}  "
+        f"({s['error_rate']:.2%})  timeouts {s['timeouts']}  injected {s['injected']}  "
+        f"dropped {s['dropped']}  "
         f"cancelled {s['cancelled']}"
     )
     table = Table("latency (ms)", "p50", "p90", "p95", "p99", "p99.9", "max")
@@ -38,5 +39,14 @@ def print_summary(report: dict[str, Any], console: Console) -> None:
         console.print("Status codes:", report["status_codes"])
     if report["error_kinds"]:
         console.print("Transport errors:", report["error_kinds"])
+    injection = report["injection"]
+    if injection["faults"]:
+        console.print("Injected faults:", injection["faults"])
+    if injection["delay"]["count"]:
+        experienced = injection["experienced_latency"]
+        console.print(
+            f"Injected delay on {injection['delay']['count']} requests; latency including it: "
+            f"p50 {experienced['p50_ms']:.2f}, p99 {experienced['p99_ms']:.2f} ms"
+        )
     for warning in report["warnings"]:
         console.print(f"Warning: {warning}", style="yellow", markup=False)
