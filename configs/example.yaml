@@ -1,0 +1,32 @@
+# Example workload. Only test systems you own or are authorised to test.
+target:
+  base_url: http://localhost:8000
+  # headers:
+  #   Authorization: "Bearer ${API_TOKEN}"   # expanded at run time, never written to reports
+
+test:
+  duration_s: 60
+  warmup_s: 5
+  rate_rps: 100
+  concurrency: 50
+  max_in_flight: 100
+  timeout_s: 5
+
+workload:
+  arrivals: poisson
+  seed: 42
+  endpoints:
+    - path: /api/users
+      method: GET
+      weight: 70
+    - path: /api/orders
+      method: GET
+      weight: 20
+    - path: /api/orders
+      method: POST
+      weight: 10
+      body:
+        product_id: 123
+
+queue:
+  overload: drop_new

@@ -1,0 +1,132 @@
+"""Pydantic models for the workload file. Used for configuration only, never per request."""
+
+from enum import StrEnum
+from typing import Annotated, Literal, Self
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
+
+PositiveFloat = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+NonNegativeFloat = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+QueryValue = str | int | float | bool
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+
+class HttpMethod(StrEnum):
+    GET = "GET"
+    POST = "POST"
+    PUT = "PUT"
+    PATCH = "PATCH"
+    DELETE = "DELETE"
+
+
+class OverloadPolicy(StrEnum):
+    DROP_NEW = "drop_new"
+    DROP_OLDEST = "drop_oldest"
+    BLOCK = "block"
+
+
+class ArrivalProcess(StrEnum):
+    UNIFORM = "uniform"
+    POISSON = "poisson"
+
+
+class TargetConfig(_Model):
+    base_url: str
+    headers: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("base_url")
+    @classmethod
+    def _check_url(cls, value: str) -> str:
+        parts = urlsplit(value)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError("must be an absolute http:// or https:// URL")
+        if parts.username or parts.password:
+            raise ValueError("must not contain credentials; use a header with ${ENV_VAR}")
+        if parts.query or parts.fragment:
+            raise ValueError("must not contain a query string or fragment")
+        _ = parts.port  # raises ValueError for an invalid port
+        return value.rstrip("/")
+
+
+class TestConfig(_Model):
+    duration_s: PositiveFloat = 30.0
+    warmup_s: NonNegativeFloat = 0.0
+    rate_rps: PositiveFloat = 10.0
+    concurrency: int = Field(default=50, ge=1, le=10_000)
+    max_in_flight: int | None = Field(default=None, ge=1, le=1_000_000)
+    timeout_s: PositiveFloat = 10.0
+
+    @model_validator(mode="after")
+    def _check_limits(self) -> Self:
+        if self.max_in_flight is not None and self.max_in_flight < self.concurrency:
+            raise ValueError("max_in_flight must be greater than or equal to concurrency")
+        return self
+
+    @property
+    def effective_max_in_flight(self) -> int:
+        return self.max_in_flight if self.max_in_flight is not None else 2 * self.concurrency
+
+
+class ConstantProfile(_Model):
+    type: Literal["constant"] = "constant"
+
+
+class EndpointConfig(_Model):
+    path: str
+    method: HttpMethod = HttpMethod.GET
+    weight: PositiveFloat = 1.0
+    headers: dict[str, str] = Field(default_factory=dict)
+    query: dict[str, QueryValue] = Field(default_factory=dict)
+    body: JsonValue = None
+    secret_fields: frozenset[str] = frozenset()
+    expected_status: frozenset[Annotated[int, Field(ge=100, le=599)]] | None = Field(
+        default=None, min_length=1
+    )
+    timeout_s: PositiveFloat | None = None
+
+    @field_validator("path")
+    @classmethod
+    def _check_path(cls, value: str) -> str:
+        if not value.startswith("/"):
+            raise ValueError("must start with '/'")
+        if "?" in value or "#" in value:
+            raise ValueError("must not contain '?' or '#'; use 'query'")
+        return value
+
+
+class WorkloadConfig(_Model):
+    profile: ConstantProfile = Field(default_factory=ConstantProfile)
+    arrivals: ArrivalProcess = ArrivalProcess.UNIFORM
+    seed: int | None = Field(default=None, ge=0)
+    endpoints: list[EndpointConfig] = Field(min_length=1)
+
+
+class QueueConfig(_Model):
+    overload: OverloadPolicy = OverloadPolicy.DROP_NEW
+
+
+class SafetyConfig(_Model):
+    """Hard ceilings. A run that exceeds them is rejected, not clamped."""
+
+    max_rate_rps: PositiveFloat = 1_000.0
+    max_duration_s: PositiveFloat = 3_600.0
+
+
+class Config(_Model):
+    target: TargetConfig
+    test: TestConfig = Field(default_factory=TestConfig)
+    workload: WorkloadConfig
+    queue: QueueConfig = Field(default_factory=QueueConfig)
+    safety: SafetyConfig = Field(default_factory=SafetyConfig)
+
+    @model_validator(mode="after")
+    def _check_safety(self) -> Self:
+        if self.test.rate_rps > self.safety.max_rate_rps:
+            raise ValueError("test.rate_rps exceeds safety.max_rate_rps")
+        if self.test.duration_s + self.test.warmup_s > self.safety.max_duration_s:
+            raise ValueError("test.duration_s plus warmup_s exceeds safety.max_duration_s")
+        return self
