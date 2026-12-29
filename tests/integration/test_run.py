@@ -9,13 +9,13 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
+from swarm.cli import app
+from swarm.config import Config, parse_config
+from swarm.engine.requests import build_requests
+from swarm.engine.runner import run_test
+from swarm.engine.safety import needs_confirmation
+from swarm.reporting import build_report
 from tests.conftest import Server
-from trafficlab.cli import app
-from trafficlab.config import Config, parse_config
-from trafficlab.engine.requests import build_requests
-from trafficlab.engine.runner import run_test
-from trafficlab.engine.safety import needs_confirmation
-from trafficlab.reporting import build_report
 
 
 def make_config(
@@ -236,7 +236,7 @@ async def test_stopping_early_drains_and_leaves_no_tasks(server: Server) -> None
     assert report["interrupted"]
     assert 0.3 < report["summary"]["window_s"] < 2
     assert report["summary"]["offered"] == report["summary"]["completed"]
-    ours = [t for t in asyncio.all_tasks() if "trafficlab" in repr(t.get_coro())]
+    ours = [t for t in asyncio.all_tasks() if "swarm" in repr(t.get_coro())]
     assert not ours
 
 

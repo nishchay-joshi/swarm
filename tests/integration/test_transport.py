@@ -2,11 +2,11 @@ import json
 
 import pytest
 
+from swarm.config import parse_config
+from swarm.engine.requests import build_requests
+from swarm.transport import Request, TransportError, TransportTimeoutError
+from swarm.transport.aiohttp_transport import AiohttpTransport
 from tests.conftest import Server
-from trafficlab.config import parse_config
-from trafficlab.engine.requests import build_requests
-from trafficlab.transport import Request, TransportError, TransportTimeoutError
-from trafficlab.transport.aiohttp_transport import AiohttpTransport
 
 
 def get(server: Server, path: str, timeout_s: float = 2.0) -> Request:

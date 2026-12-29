@@ -10,10 +10,10 @@ import timeit
 from collections.abc import Callable
 from functools import partial
 
-from trafficlab.config.models import ArrivalProcess
-from trafficlab.engine.scheduler import arrival_offsets
-from trafficlab.metrics import LatencyHistogram
-from trafficlab.workloads import Segment
+from swarm.config.models import ArrivalProcess
+from swarm.engine.scheduler import arrival_offsets
+from swarm.metrics import LatencyHistogram
+from swarm.workloads import Segment
 
 OPERATIONS = 200_000
 

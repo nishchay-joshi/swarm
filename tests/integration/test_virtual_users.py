@@ -5,13 +5,13 @@ from typing import Any, Self
 
 import pytest
 
-from trafficlab.config import Config, Overrides, parse_config
-from trafficlab.engine.requests import build_requests
-from trafficlab.engine.runner import run_test
-from trafficlab.engine.safety import needs_confirmation
-from trafficlab.errors import ConfigError
-from trafficlab.reporting import build_report
-from trafficlab.transport.base import Request, Response
+from swarm.config import Config, Overrides, parse_config
+from swarm.engine.requests import build_requests
+from swarm.engine.runner import run_test
+from swarm.engine.safety import needs_confirmation
+from swarm.errors import ConfigError
+from swarm.reporting import build_report
+from swarm.transport.base import Request, Response
 
 
 class FakeBackend:

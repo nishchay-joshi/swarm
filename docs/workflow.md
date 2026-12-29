@@ -1,6 +1,6 @@
-# TrafficLab workflow
+# Swarm workflow
 
-This is the documentation for the whole project: what TrafficLab does, how a run flows through
+This is the documentation for the whole project: what Swarm does, how a run flows through
 the code, how to configure and extend it, and what each feature added. It is updated in the same
 commit as every feature. For the reasoning behind the design, see
 [architecture.md](architecture.md). For performance figures, see [benchmarks.md](benchmarks.md).
@@ -53,7 +53,7 @@ Only test systems you own or are authorised to test.
 3. Run it:
 
    ```bash
-   trafficlab run my-workload.yaml
+   swarm run my-workload.yaml
    ```
 
 4. Read the summary in the terminal, or the full report in `results.json`.
@@ -72,19 +72,19 @@ The final summary replaces it.
 To look at a saved report again, or to export its timeline for a spreadsheet:
 
 ```bash
-trafficlab report results.json
-trafficlab report results.json --csv timeline.csv
-trafficlab report results.json --html report.html
+swarm report results.json
+swarm report results.json --csv timeline.csv
+swarm report results.json --html report.html
 ```
 
 The HTML report is one file that works offline. Hover over a chart, or focus it and use the arrow keys,
 to read values. The same numbers are in tables at the end, with the configuration and environment.
 
-To measure how fast TrafficLab itself is on your machine:
+To measure how fast Swarm itself is on your machine:
 
 ```bash
-trafficlab benchmark                  # everything, about 9 minutes
-trafficlab benchmark loopback -o results/loopback.md
+swarm benchmark                  # everything, about 9 minutes
+swarm benchmark loopback -o results/loopback.md
 ```
 
 It needs `psutil`, which comes with the `dev` and `benchmark` extras.
@@ -147,20 +147,20 @@ Step by step:
 
 | Path | Purpose |
 |---|---|
-| `src/trafficlab/cli.py`, `commands/` | Command line; one module per subcommand |
-| `src/trafficlab/config/` | Configuration models, YAML loader, secret expansion and redaction |
-| `src/trafficlab/workloads/` | Rate segments and weighted endpoint selection |
-| `src/trafficlab/engine/` | Clock, scheduler, executor, request handler, runner, safety checks |
-| `src/trafficlab/failures/` | Failure injection settings, planner and handler |
-| `src/trafficlab/limits/` | Rate limiter settings, algorithm and the gate that waits for it |
-| `src/trafficlab/transport/` | `Transport` protocol, aiohttp implementation, `Server-Timing` parser |
-| `src/trafficlab/models/` | `Job`, `Outcome` and `Origin` |
-| `src/trafficlab/metrics/` | Latency histogram and recorder |
-| `src/trafficlab/reporting/` | JSON report and terminal summary |
-| `src/trafficlab/errors.py` | Errors shown to the user |
+| `src/swarm/cli.py`, `commands/` | Command line; one module per subcommand |
+| `src/swarm/config/` | Configuration models, YAML loader, secret expansion and redaction |
+| `src/swarm/workloads/` | Rate segments and weighted endpoint selection |
+| `src/swarm/engine/` | Clock, scheduler, executor, request handler, runner, safety checks |
+| `src/swarm/failures/` | Failure injection settings, planner and handler |
+| `src/swarm/limits/` | Rate limiter settings, algorithm and the gate that waits for it |
+| `src/swarm/transport/` | `Transport` protocol, aiohttp implementation, `Server-Timing` parser |
+| `src/swarm/models/` | `Job`, `Outcome` and `Origin` |
+| `src/swarm/metrics/` | Latency histogram and recorder |
+| `src/swarm/reporting/` | JSON report and terminal summary |
+| `src/swarm/errors.py` | Errors shown to the user |
 | `configs/` | Example workload files |
 | `tests/unit/`, `tests/integration/` | Tests; integration tests start a real local server |
-| `src/trafficlab/benchmark/` | The `benchmark` command: scenarios, harness and local server |
+| `src/swarm/benchmark/` | The `benchmark` command: scenarios, harness and local server |
 | `benchmarks/` | Benchmarks of single operations, and the soak test |
 | `docs/` | This file, the architecture and benchmark results |
 
@@ -238,7 +238,7 @@ a ramp from 0 has a silent warmup.
 
 #### Virtual users (`virtual_users`)
 
-By default TrafficLab is an open loop: requests arrive at the configured rate however slow the
+By default Swarm is an open loop: requests arrive at the configured rate however slow the
 backend is. With `virtual_users`, a fixed number of users each send a request, wait for the outcome,
 pause to think, and repeat.
 
@@ -376,7 +376,7 @@ wait longer. Compare `queue_wait` with a run without injection if that matters.
 
 ### On Windows
 
-- Python 3.13 or newer gives steadier pacing. TrafficLab asks Windows for 1 ms timers during a run, but
+- Python 3.13 or newer gives steadier pacing. Swarm asks Windows for 1 ms timers during a run, but
   asyncio in Python 3.12 still reads a clock that only moves every 15.6 ms.
 - Windows retries for about 2 s before it reports a refused connection. With a `timeout_s` of 2 or
   less, a backend that is down shows up as timeouts rather than as `connect` errors.
@@ -418,7 +418,7 @@ commit. For every bug: write a test that fails, fix the bug, keep the test.
 - Pure logic is tested with property tests (Hypothesis) and a virtual clock.
 - Anything that touches HTTP is tested against a local server in `tests/conftest.py`.
 - `benchmarks/soak.py` runs a long mixed workload and fails if memory or tasks grow.
-- `benchmarks/micro.py` times single operations. `trafficlab benchmark` measures whole runs in
+- `benchmarks/micro.py` times single operations. `swarm benchmark` measures whole runs in
   four layers: `null`, `features`, `loopback` and `delayed`.
 
 ## 8. Extending it
@@ -434,7 +434,7 @@ commit. For every bug: write a test that fails, fix the bug, keep the test.
 
 ### F1 Project scaffold
 
-Packaging in `pyproject.toml`, the `trafficlab` command with `--version`, and the pytest, Ruff and
+Packaging in `pyproject.toml`, the `swarm` command with `--version`, and the pytest, Ruff and
 mypy setup.
 
 ### F2 Configuration
@@ -483,7 +483,7 @@ Tests: `tests/integration/test_run.py`.
 
 ### F9 Generator benchmarks
 
-The harness, now `src/trafficlab/benchmark/`, measures the generator itself. Results are in [benchmarks.md](benchmarks.md). Bug found
+The harness, now `src/swarm/benchmark/`, measures the generator itself. Results are in [benchmarks.md](benchmarks.md). Bug found
 and fixed: the scheduler released too few overdue requests per event-loop turn and fell seconds behind
 under overload. After phase 2, a `features` layer was added to compare the cost of each pattern, limiter,
 failure injection and virtual users.
@@ -595,7 +595,7 @@ Tests: `tests/unit/test_reports.py`.
 
 ### F21 Benchmark command
 
-The harness moved into the package, so `trafficlab benchmark` works after a normal install. It starts a
+The harness moved into the package, so `swarm benchmark` works after a normal install. It starts a
 local server on a free port, runs every sample in a fresh process and prints Markdown tables with the
 environment. The scenarios cover every traffic pattern, both limiters, injection, virtual users and 10 to
 1,000 concurrent requests; a test fails if a new pattern is added without a scenario.

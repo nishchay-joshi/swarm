@@ -1,7 +1,7 @@
 import asyncio
 import time
 
-from trafficlab.engine.clock import fine_timers
+from swarm.engine.clock import fine_timers
 
 
 async def test_timers_are_fine_enough_for_steady_pacing() -> None:

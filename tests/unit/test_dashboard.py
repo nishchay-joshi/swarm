@@ -3,9 +3,9 @@ import time
 
 from rich.console import Console
 
-from trafficlab.config import parse_config
-from trafficlab.metrics import Counts, TimelineRow
-from trafficlab.reporting.dashboard import Dashboard, sparkline
+from swarm.config import parse_config
+from swarm.metrics import Counts, TimelineRow
+from swarm.reporting.dashboard import Dashboard, sparkline
 
 CONFIG = parse_config(
     "{target: {base_url: 'http://localhost'}, workload: {endpoints: [{path: /}]},"

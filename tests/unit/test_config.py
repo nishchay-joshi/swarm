@@ -4,8 +4,8 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from trafficlab.config import Overrides, load_config, parse_config
-from trafficlab.errors import ConfigError
+from swarm.config import Overrides, load_config, parse_config
+from swarm.errors import ConfigError
 
 EXAMPLE = Path(__file__).parents[2] / "configs" / "example.yaml"
 MINIMAL = """

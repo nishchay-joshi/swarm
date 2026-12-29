@@ -1,6 +1,6 @@
-# TrafficLab architecture
+# Swarm architecture
 
-I'm building TrafficLab to answer one question: **what happens to my backend when real-world
+I'm building Swarm to answer one question: **what happens to my backend when real-world
 traffic hits it?** This document records how I designed it and why. For how the code works
 today, what is finished and how to use it, read [workflow.md](workflow.md).
 
@@ -27,7 +27,7 @@ container, on Python 3.13, 5 s per case. Requests per second:
 | 1,000 | 56 | 835 | 9,121 |
 
 A repeat of the 100 and 500 cases agreed within about 20%, and httpx 0.28.1 behaved like 0.29.0.
-These are relative figures from one machine, not a claim about TrafficLab's own throughput
+These are relative figures from one machine, not a claim about Swarm's own throughput
 (that is in [benchmarks.md](benchmarks.md)).
 
 | Option | For | Against |
@@ -128,7 +128,7 @@ updated and it has its own commit. Progress is tracked in [workflow.md](workflow
 
 | # | Feature | Acceptance criteria |
 |---|---|---|
-| F1 | Project scaffold | Installs on Python 3.12+; `trafficlab --version` prints |
+| F1 | Project scaffold | Installs on Python 3.12+; `swarm --version` prints |
 | F2 | Configuration | Invalid input names the field; safe YAML only; invalid input never yields a config |
 | F3 | Scheduler | Constant count exact to ±1; Poisson mean within 3 standard errors over 100k arrivals; no drift over a simulated hour |
 | F4 | Weighted endpoints | 100k draws within 1 percentage point of the weights |

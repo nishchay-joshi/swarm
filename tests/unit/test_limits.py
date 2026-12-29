@@ -6,12 +6,12 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from swarm.config.models import OverloadPolicy
+from swarm.engine.clock import MonotonicClock
+from swarm.engine.executor import Executor
+from swarm.limits import Gcra, LeakyBucketConfig, RateGate
+from swarm.models import Job, Origin, Outcome
 from tests.conftest import VirtualClock
-from trafficlab.config.models import OverloadPolicy
-from trafficlab.engine.clock import MonotonicClock
-from trafficlab.engine.executor import Executor
-from trafficlab.limits import Gcra, LeakyBucketConfig, RateGate
-from trafficlab.models import Job, Origin, Outcome
 
 
 def admit(limiter: Gcra, gaps: list[float]) -> list[float]:

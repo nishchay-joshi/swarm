@@ -6,10 +6,10 @@ from typing import Any
 
 import pytest
 
+from swarm.failures import FailureInjectionConfig, FaultPlanner, injecting_handler
+from swarm.metrics import Recorder
+from swarm.models import Fault, FaultKind, Job, Origin, Outcome
 from tests.conftest import VirtualClock
-from trafficlab.failures import FailureInjectionConfig, FaultPlanner, injecting_handler
-from trafficlab.metrics import Recorder
-from trafficlab.models import Fault, FaultKind, Job, Origin, Outcome
 
 TRIALS = 100_000
 

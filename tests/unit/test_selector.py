@@ -5,7 +5,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from trafficlab.workloads.selector import WeightedSelector
+from swarm.workloads.selector import WeightedSelector
 
 
 def test_frequencies_match_weights_within_one_point() -> None:

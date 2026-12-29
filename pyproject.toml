@@ -3,7 +3,7 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [project]
-name = "trafficlab"
+name = "swarm"
 dynamic = ["version"]
 description = "Backend traffic simulator and load testing engine"
 readme = "README.md"
@@ -24,13 +24,13 @@ dev = [
 ]
 
 [project.scripts]
-trafficlab = "trafficlab.cli:app"
+swarm = "swarm.cli:app"
 
 [tool.hatch.version]
-path = "src/trafficlab/__init__.py"
+path = "src/swarm/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/trafficlab"]
+packages = ["src/swarm"]
 
 [tool.ruff]
 line-length = 100

@@ -1,4 +1,4 @@
-# TrafficLab
+# Swarm
 
 A backend traffic simulator and load testing engine. It aims to answer one question:
 what happens to your backend when real-world traffic hits it?
@@ -19,7 +19,7 @@ Windows (PowerShell):
 py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
-trafficlab --version
+swarm --version
 ```
 
 Linux or macOS:
@@ -28,7 +28,7 @@ Linux or macOS:
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e '.[dev]'
-trafficlab --version
+swarm --version
 ```
 
 ## Run a test
@@ -36,9 +36,9 @@ trafficlab --version
 Edit `configs/example.yaml` to point at your API, then:
 
 ```bash
-trafficlab run configs/example.yaml
-trafficlab run configs/example.yaml --duration 30 --rate 200 --concurrency 50 -o results.json
-trafficlab report results.json --html report.html --csv timeline.csv
+swarm run configs/example.yaml
+swarm run configs/example.yaml --duration 30 --rate 200 --concurrency 50 -o results.json
+swarm report results.json --html report.html --csv timeline.csv
 ```
 
 - Latency is measured from when a request was *meant* to be sent, so queueing is included.
@@ -53,7 +53,7 @@ trafficlab report results.json --html report.html --csv timeline.csv
 The generator met 5,000 req/s against a local server on both Linux and Windows 11, on one CPU core. See [docs/benchmarks.md](docs/benchmarks.md).
 
 ```bash
-trafficlab benchmark loopback
+swarm benchmark loopback
 ```
 
 ## Checks

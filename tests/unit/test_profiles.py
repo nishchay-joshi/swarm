@@ -7,11 +7,11 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from trafficlab.config import Config, parse_config
-from trafficlab.config.models import ArrivalProcess
-from trafficlab.engine.scheduler import arrival_offsets
-from trafficlab.errors import ConfigError
-from trafficlab.workloads import Segment
+from swarm.config import Config, parse_config
+from swarm.config.models import ArrivalProcess
+from swarm.engine.scheduler import arrival_offsets
+from swarm.errors import ConfigError
+from swarm.workloads import Segment
 
 
 def load(profile: dict[str, Any], rate: float = 100, duration: float = 20, **test: Any) -> Config:

@@ -1,8 +1,8 @@
 import pytest
 
-from trafficlab.config.secrets import REDACTED, expand, redact
-from trafficlab.errors import ConfigError
-from trafficlab.transport.server_timing import parse_server_timing
+from swarm.config.secrets import REDACTED, expand, redact
+from swarm.errors import ConfigError
+from swarm.transport.server_timing import parse_server_timing
 
 
 def test_missing_variable_is_an_error_naming_only_the_variable() -> None:

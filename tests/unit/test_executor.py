@@ -6,9 +6,9 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from trafficlab.config.models import OverloadPolicy
-from trafficlab.engine.executor import Executor
-from trafficlab.models import Job, Origin, Outcome
+from swarm.config.models import OverloadPolicy
+from swarm.engine.executor import Executor
+from swarm.models import Job, Origin, Outcome
 
 
 async def source(count: int, yield_every: int = 1) -> AsyncIterator[Job]:

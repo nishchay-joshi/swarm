@@ -11,11 +11,11 @@ import sys
 
 import psutil
 
-from trafficlab.config import parse_config
-from trafficlab.engine.requests import build_requests
-from trafficlab.engine.runner import run_test
-from trafficlab.metrics import Counts, TimelineRow
-from trafficlab.reporting import build_report
+from swarm.config import parse_config
+from swarm.engine.requests import build_requests
+from swarm.engine.runner import run_test
+from swarm.metrics import Counts, TimelineRow
+from swarm.reporting import build_report
 
 SETTLE_S = 60
 MAX_GROWTH_MB = 10.0
@@ -93,7 +93,7 @@ async def soak(minutes: float, port: int) -> bool:
 
 def main() -> None:
     minutes = float(sys.argv[1]) if len(sys.argv) > 1 else 30.0
-    command = [sys.executable, "-m", "trafficlab.benchmark.server", "0", "5"]
+    command = [sys.executable, "-m", "swarm.benchmark.server", "0", "5"]
     with subprocess.Popen(command, stdout=subprocess.PIPE) as server:
         assert server.stdout is not None
         _, pid, port = server.stdout.readline().decode().split()

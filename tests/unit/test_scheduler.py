@@ -6,11 +6,11 @@ from itertools import pairwise
 from hypothesis import given
 from hypothesis import strategies as st
 
+from swarm.config import parse_config
+from swarm.config.models import ArrivalProcess
+from swarm.engine.scheduler import arrival_offsets, pace
+from swarm.workloads import Segment
 from tests.conftest import VirtualClock
-from trafficlab.config import parse_config
-from trafficlab.config.models import ArrivalProcess
-from trafficlab.engine.scheduler import arrival_offsets, pace
-from trafficlab.workloads import Segment
 
 UNIFORM, POISSON = ArrivalProcess.UNIFORM, ArrivalProcess.POISSON
 

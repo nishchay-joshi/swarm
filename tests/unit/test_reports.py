@@ -10,15 +10,15 @@ from hypothesis import given
 from hypothesis import strategies as st
 from typer.testing import CliRunner
 
-from trafficlab.cli import app
-from trafficlab.config import parse_config
-from trafficlab.engine.requests import build_requests
-from trafficlab.engine.runner import run_test
-from trafficlab.errors import ReportError
-from trafficlab.metrics import LatencyHistogram
-from trafficlab.reporting import build_report, load_report, render_html, write_report
-from trafficlab.reporting.charts import Series, line_chart, nice_ticks
-from trafficlab.transport.base import Request, Response, TransportError
+from swarm.cli import app
+from swarm.config import parse_config
+from swarm.engine.requests import build_requests
+from swarm.engine.runner import run_test
+from swarm.errors import ReportError
+from swarm.metrics import LatencyHistogram
+from swarm.reporting import build_report, load_report, render_html, write_report
+from swarm.reporting.charts import Series, line_chart, nice_ticks
+from swarm.transport.base import Request, Response, TransportError
 
 
 class FlakyBackend:
@@ -141,7 +141,7 @@ def test_axis_ticks_cover_the_data_with_few_round_steps(top: float) -> None:
     ("text", "message"),
     [
         ("not json", "not valid JSON"),
-        ("[]", "not a TrafficLab report"),
+        ("[]", "not a Swarm report"),
         ('{"schema_version": 99}', "version 99"),
         ('{"schema_version": 1}', "damaged"),
     ],

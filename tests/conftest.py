@@ -7,8 +7,8 @@ from aiohttp import web
 from hypothesis import settings
 
 # Generous enough for a busy machine, but still catches operations that are far too slow.
-settings.register_profile("trafficlab", deadline=1000)
-settings.load_profile("trafficlab")
+settings.register_profile("swarm", deadline=1000)
+settings.load_profile("swarm")
 
 
 class VirtualClock:

@@ -1,11 +1,11 @@
-# TrafficLab in brief
+# Swarm in brief
 
-TrafficLab sends realistic HTTP traffic to a backend and shows how it copes. You describe the traffic
+Swarm sends realistic HTTP traffic to a backend and shows how it copes. You describe the traffic
 in a YAML file, run one command and get a report.
 
 ```bash
-trafficlab run configs/example.yaml
-trafficlab report results.json --html report.html
+swarm run configs/example.yaml
+swarm report results.json --html report.html
 ```
 
 ## What it can do
@@ -38,7 +38,7 @@ sends the requests, so memory depends on the configuration and not on how long a
 ## What to expect
 
 One process kept up with 5,000 requests per second against a local server, on both Linux and Windows.
-Somewhere above that TrafficLab becomes the bottleneck, and its report says so.
+Somewhere above that Swarm becomes the bottleneck, and its report says so.
 
 ## Where to go next
 
@@ -46,4 +46,4 @@ Somewhere above that TrafficLab becomes the bottleneck, and its report says so.
 |---|---|
 | [workflow.md](workflow.md) | Everything: usage, settings, reading results, code tour, feature log |
 | [architecture.md](architecture.md) | Why it is designed this way, and the roadmap |
-| [benchmarks.md](benchmarks.md) | How fast TrafficLab itself is |
+| [benchmarks.md](benchmarks.md) | How fast Swarm itself is |

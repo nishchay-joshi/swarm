@@ -5,9 +5,9 @@ import psutil
 import pytest
 from typer.testing import CliRunner
 
-from trafficlab.benchmark.scenarios import SCENARIOS
-from trafficlab.cli import app
-from trafficlab.config.models import WorkloadConfig
+from swarm.benchmark.scenarios import SCENARIOS
+from swarm.cli import app
+from swarm.config.models import WorkloadConfig
 
 
 def test_benchmark_measures_client_and_server_and_cleans_up(tmp_path: Path) -> None:
@@ -24,14 +24,14 @@ def test_benchmark_measures_client_and_server_and_cleans_up(tmp_path: Path) -> N
     assert "FAILED" not in cells[0]
     assert cells[-1] != "-"
     children = [child.cmdline() for child in psutil.Process().children(recursive=True)]
-    assert not [command for command in children if "trafficlab.benchmark.server" in command]
+    assert not [command for command in children if "swarm.benchmark.server" in command]
 
 
 def test_missing_psutil_is_explained(monkeypatch: pytest.MonkeyPatch) -> None:
     """The advice must not name this project, which is not the one on PyPI."""
     monkeypatch.setitem(sys.modules, "psutil", None)
-    monkeypatch.delitem(sys.modules, "trafficlab.benchmark.harness", raising=False)
-    monkeypatch.delattr("trafficlab.benchmark.harness", raising=False)
+    monkeypatch.delitem(sys.modules, "swarm.benchmark.harness", raising=False)
+    monkeypatch.delattr("swarm.benchmark.harness", raising=False)
 
     result = CliRunner().invoke(app, ["benchmark"])
 

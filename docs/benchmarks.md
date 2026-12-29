@@ -1,6 +1,6 @@
 # Generator benchmarks
 
-These measure TrafficLab itself, not any backend. Measured 29 December 2026, after phase 3.
+These measure Swarm itself, not any backend. Measured 29 December 2026, after phase 3.
 
 ## Environment
 
@@ -10,7 +10,7 @@ These measure TrafficLab itself, not any backend. Measured 29 December 2026, aft
 
 ## Method
 
-`trafficlab benchmark`. One GET endpoint, 2-byte response, no TLS, 3 s per sample after 1 s of
+`swarm benchmark`. One GET endpoint, 2-byte response, no TLS, 3 s per sample after 1 s of
 warmup, default `max_in_flight` (2 x concurrency), `drop_new`. Each sample is a fresh process; figures
 are medians of 3. CPU is one process, so 100% is one core. Achieved rps counts requests completed by
 the backend, so injected failures are not in it. The layers were run one after another.

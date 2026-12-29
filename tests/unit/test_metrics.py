@@ -5,9 +5,9 @@ import time
 from hypothesis import given
 from hypothesis import strategies as st
 
-from trafficlab.metrics import LatencyHistogram, Recorder
-from trafficlab.metrics.histogram import PERCENTILES
-from trafficlab.models import Job, Origin, Outcome
+from swarm.metrics import LatencyHistogram, Recorder
+from swarm.metrics.histogram import PERCENTILES
+from swarm.models import Job, Origin, Outcome
 
 durations = st.floats(min_value=0, max_value=3000)
 

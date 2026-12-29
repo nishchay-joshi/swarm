@@ -2,7 +2,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from trafficlab.metrics import LoadGauge
+from swarm.metrics import LoadGauge
 
 
 def test_averages_are_weighted_by_time() -> None:
