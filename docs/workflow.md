@@ -49,6 +49,9 @@ real APIs, [case-studies.md](case-studies.md).
 
 Only test systems you own or are authorised to test.
 
+To see Swarm working before you point it at anything, follow the two commands at the top of
+`configs/demo.yaml`. It runs a traffic spike against a small server that comes with Swarm.
+
 1. Install it as described in the [README](../README.md).
 2. Copy `configs/example.yaml` and set `target.base_url` and the endpoints.
 3. Run it:

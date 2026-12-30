@@ -1,0 +1,23 @@
+# A 25 second demo with a traffic spike. Needs no API of your own.
+#
+# Terminal 1: python -m swarm.benchmark.server 8000 20     (answers after 20 ms)
+# Terminal 2: swarm run configs/demo.yaml
+#
+# Only 4 requests may be on the wire at once, so the spike is more than they can carry and
+# requests queue up. Watch latency climb after 8 seconds and recover once the queue is empty.
+target:
+  base_url: http://127.0.0.1:8000
+
+test:
+  duration_s: 25
+  rate_rps: 40
+  concurrency: 4
+  max_in_flight: 1000
+
+workload:
+  arrivals: poisson
+  seed: 1
+  profile: {type: spike, peak_rps: 250, start_s: 8, length_s: 4}
+  endpoints:
+    - {name: Home, path: /, weight: 3}
+    - {name: Orders, path: /orders, weight: 1}

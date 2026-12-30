@@ -21,6 +21,14 @@ def test_example_file_loads() -> None:
     assert [e.weight for e in config.workload.endpoints] == [70, 20, 10]
 
 
+def test_every_config_in_the_repository_is_valid() -> None:
+    files = sorted(EXAMPLE.parent.glob("*.yaml"))
+
+    assert len(files) >= 2
+    for file in files:
+        load_config(file)
+
+
 def test_defaults_and_url_normalisation() -> None:
     config = parse_config(MINIMAL)
 
