@@ -139,12 +139,20 @@ def test_html_report_copes_with_a_run_without_samples(saved: Path) -> None:
 
 def test_gaps_in_a_line_are_not_drawn_as_zero() -> None:
     chart = line_chart("t", [1, 2, 3, 4], [Series("a", [1, None, 3, 4])])
+    path = chart.split('class="line s1" d="')[1].split('"')[0]
 
-    assert re.findall(r"[ML]\d", chart.split('class="line s1" d="')[1].split('"')[0]) == [
-        "M1",
-        "M4",
-        "L6",
-    ]
+    # Three points; the pen lifts (M) over the missing one instead of drawing (L) through it.
+    assert re.findall(r"[ML]", path) == ["M", "M", "L"]
+
+
+def test_axis_labels_fit_in_the_margin() -> None:
+    """Regression: the first digit of "1,500 ms" was cut off."""
+    chart = line_chart("t", [1, 2], [Series("a", [10, 14_000])], " ms")
+    labels = re.findall(r'x="([\d.]+)" y="[\d.]+" text-anchor="end">([^<]+)<', chart)
+
+    assert "15,000 ms" in [text for _, text in labels]
+    for right_edge, text in labels:
+        assert len(text) * 6.6 <= float(right_edge)  # average character width at 12 px
 
 
 @given(st.floats(1e-6, 1e9))
